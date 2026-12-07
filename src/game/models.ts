@@ -1,0 +1,961 @@
+import * as THREE from 'three';
+import {
+  APARTMENT_BOUNDS,
+  BATHROOM_BIN_DOCK_POS,
+  CRIB_POS,
+  KITCHEN_BIN_POS,
+  MINI_BIN_CAPACITY,
+} from './types';
+import { ProceduralTextureSet } from './textures';
+
+const DIAPER_TINTS = [0x82ab92, 0x89aac4, 0xd49a87];
+
+export interface DadRig {
+  group: THREE.Group;
+  bodyGroup: THREE.Group;
+  leftLeg: THREE.Mesh;
+  rightLeg: THREE.Mesh;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  head: THREE.Group;
+  carryStackGroup: THREE.Group;
+  carriedDiapers: THREE.Group[];
+  carriedMiniBin: THREE.Group;
+  carriedMiniBinFillMeshes: THREE.Group[];
+}
+
+export interface CribRig {
+  group: THREE.Group;
+  babyGroup: THREE.Group;
+  mobileSpinner: THREE.Group;
+  nightLightGlow: THREE.Mesh;
+}
+
+export interface KitchenBinRig {
+  group: THREE.Group;
+  lidPivot: THREE.Group;
+  dropRing: THREE.Mesh;
+}
+
+export interface MiniBinRig {
+  group: THREE.Group;
+  fillMeshes: THREE.Group[];
+  dockPad: THREE.Mesh;
+}
+
+// Shared diaper geometries so all floor + carried diapers stay lightweight
+let cachedDiaperBodyGeo: THREE.ExtrudeGeometry | null = null;
+let cachedDiaperCuffGeo: THREE.ExtrudeGeometry | null = null;
+
+function getDiaperGeometries() {
+  if (!cachedDiaperBodyGeo) {
+    // Soft rounded-squircle folded diaper cushion (round-ish, NOT spherical)
+    const s = new THREE.Shape();
+    const rx = 0.135;
+    const rz = 0.115;
+    s.moveTo(-rx, -rz * 0.35);
+    s.bezierCurveTo(-rx, -rz, rx, -rz, rx, -rz * 0.35);
+    s.bezierCurveTo(rx * 1.08, rz * 0.45, rx * 0.72, rz, 0, rz);
+    s.bezierCurveTo(-rx * 0.72, rz, -rx * 1.08, rz * 0.45, -rx, -rz * 0.35);
+
+    cachedDiaperBodyGeo = new THREE.ExtrudeGeometry(s, {
+      depth: 0.055,
+      bevelEnabled: true,
+      bevelThickness: 0.045,
+      bevelSize: 0.042,
+      bevelSegments: 4,
+      curveSegments: 14,
+    });
+    cachedDiaperBodyGeo.rotateX(-Math.PI / 2);
+    cachedDiaperBodyGeo.translate(0, 0.045, 0);
+  }
+
+  if (!cachedDiaperCuffGeo) {
+    const c = new THREE.Shape();
+    const w = 0.115;
+    const h = 0.055;
+    c.moveTo(-w, -h);
+    c.quadraticCurveTo(0, -h * 1.25, w, -h);
+    c.quadraticCurveTo(w * 1.05, 0, w, h);
+    c.quadraticCurveTo(0, h * 0.85, -w, h);
+    c.quadraticCurveTo(-w * 1.05, 0, -w, -h);
+
+    cachedDiaperCuffGeo = new THREE.ExtrudeGeometry(c, {
+      depth: 0.025,
+      bevelEnabled: true,
+      bevelThickness: 0.02,
+      bevelSize: 0.018,
+      bevelSegments: 3,
+      curveSegments: 10,
+    });
+    cachedDiaperCuffGeo.rotateX(-Math.PI / 2);
+    cachedDiaperCuffGeo.translate(0, 0.098, -0.025);
+  }
+
+  return { bodyGeo: cachedDiaperBodyGeo, cuffGeo: cachedDiaperCuffGeo };
+}
+
+export function createFoldedDiaperMesh(
+  tintIndex: number,
+  shadowTex: THREE.Texture,
+  includeShadow = true,
+): THREE.Group {
+  const group = new THREE.Group();
+  const { bodyGeo, cuffGeo } = getDiaperGeometries();
+
+  const fabricMat = new THREE.MeshStandardMaterial({
+    color: 0xfaf6ee,
+    roughness: 0.9,
+    metalness: 0.0,
+  });
+
+  const cuffMat = new THREE.MeshStandardMaterial({
+    color: 0xf1ebe0,
+    roughness: 0.85,
+    metalness: 0.0,
+  });
+
+  const accentColor = DIAPER_TINTS[tintIndex % DIAPER_TINTS.length];
+  const tabMat = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    roughness: 0.52,
+    metalness: 0.02,
+  });
+
+  // 1. Pillowy rounded-squircle folded diaper body
+  const body = new THREE.Mesh(bodyGeo, fabricMat);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  // 2. Top folded cuff flap
+  const cuff = new THREE.Mesh(cuffGeo, cuffMat);
+  cuff.castShadow = true;
+  group.add(cuff);
+
+  // 3. Soft pastel waistband stripe across cuff
+  const stripeGeo = new THREE.BoxGeometry(0.21, 0.018, 0.036);
+  const stripe = new THREE.Mesh(stripeGeo, tabMat);
+  stripe.position.set(0, 0.142, -0.052);
+  group.add(stripe);
+
+  // 4 & 5. Side Velcro fastener tabs
+  const tabGeo = new THREE.BoxGeometry(0.065, 0.026, 0.048);
+  const leftTab = new THREE.Mesh(tabGeo, tabMat);
+  leftTab.position.set(-0.15, 0.095, 0.01);
+  leftTab.rotation.z = 0.25;
+  leftTab.rotation.y = 0.15;
+  group.add(leftTab);
+
+  const rightTab = new THREE.Mesh(tabGeo, tabMat);
+  rightTab.position.set(0.15, 0.095, 0.01);
+  rightTab.rotation.z = -0.25;
+  rightTab.rotation.y = -0.15;
+  group.add(rightTab);
+
+  if (includeShadow) {
+    const shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.62, 0.56),
+      new THREE.MeshBasicMaterial({
+        map: shadowTex,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.65,
+      }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.014;
+    group.add(shadow);
+    group.userData.shadowMesh = shadow;
+  }
+
+  return group;
+}
+
+export function createDadModel(shadowTex: THREE.Texture): DadRig {
+  const group = new THREE.Group();
+  const bodyGroup = new THREE.Group();
+  group.add(bodyGroup);
+
+  const pantsMat = new THREE.MeshStandardMaterial({
+    color: 0x7e8f9e,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
+  const slipperMat = new THREE.MeshStandardMaterial({
+    color: 0x5c6873,
+    roughness: 0.72,
+    metalness: 0.02,
+  });
+  const sweaterMat = new THREE.MeshStandardMaterial({
+    color: 0x8ea995,
+    roughness: 0.85,
+    metalness: 0.0,
+  });
+  const shirtCollarMat = new THREE.MeshStandardMaterial({
+    color: 0xf4efe6,
+    roughness: 0.8,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xf0c9ae,
+    roughness: 0.65,
+  });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: 0x5e4a3d,
+    roughness: 0.9,
+  });
+  const eyeMat = new THREE.MeshStandardMaterial({
+    color: 0x3b332c,
+    roughness: 0.35,
+  });
+
+  // Contact shadow
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.95, 0.95),
+    new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.55,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.015;
+  group.add(shadow);
+
+  // Legs + Slippers
+  const legGeo = new THREE.CylinderGeometry(0.095, 0.085, 0.42, 12);
+  const slipperGeo = new THREE.BoxGeometry(0.14, 0.08, 0.22);
+
+  const leftLeg = new THREE.Mesh(legGeo, pantsMat);
+  leftLeg.position.set(-0.12, 0.26, 0);
+  leftLeg.castShadow = true;
+  const leftSlipper = new THREE.Mesh(slipperGeo, slipperMat);
+  leftSlipper.position.set(0, -0.21, 0.03);
+  leftLeg.add(leftSlipper);
+  bodyGroup.add(leftLeg);
+
+  const rightLeg = new THREE.Mesh(legGeo, pantsMat);
+  rightLeg.position.set(0.12, 0.26, 0);
+  rightLeg.castShadow = true;
+  const rightSlipper = new THREE.Mesh(slipperGeo, slipperMat);
+  rightSlipper.position.set(0, -0.21, 0.03);
+  rightLeg.add(rightSlipper);
+  bodyGroup.add(rightLeg);
+
+  // Torso (cardigan sweater)
+  const torso = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.25, 0.56, 16),
+    sweaterMat,
+  );
+  torso.position.set(0, 0.72, 0);
+  torso.castShadow = true;
+  bodyGroup.add(torso);
+
+  // Collar / Tee neckline
+  const collar = new THREE.Mesh(
+    new THREE.TorusGeometry(0.13, 0.03, 8, 16),
+    shirtCollarMat,
+  );
+  collar.rotation.x = Math.PI / 2;
+  collar.position.set(0, 1.0, 0.02);
+  bodyGroup.add(collar);
+
+  // Head group
+  const head = new THREE.Group();
+  head.position.set(0, 1.18, 0);
+  bodyGroup.add(head);
+
+  const headMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.19, 18, 16),
+    skinMat,
+  );
+  headMesh.castShadow = true;
+  head.add(headMesh);
+
+  // Soft messy dad hair cap + top tuft
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.198, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    hairMat,
+  );
+  hairCap.rotation.x = -0.18;
+  hairCap.position.y = 0.02;
+  head.add(hairCap);
+
+  const tuft = new THREE.Mesh(
+    new THREE.ConeGeometry(0.06, 0.11, 8),
+    hairMat,
+  );
+  tuft.position.set(0.02, 0.21, 0.04);
+  tuft.rotation.z = -0.35;
+  head.add(tuft);
+
+  // Gentle eyes
+  const eyeGeo = new THREE.SphereGeometry(0.022, 8, 8);
+  const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+  leftEye.position.set(-0.068, 0.02, 0.172);
+  head.add(leftEye);
+  const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+  rightEye.position.set(0.068, 0.02, 0.172);
+  head.add(rightEye);
+
+  // Arms
+  const armGeo = new THREE.CylinderGeometry(0.065, 0.058, 0.42, 10);
+  const handGeo = new THREE.SphereGeometry(0.058, 10, 10);
+
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.27, 0.92, 0);
+  const lArmMesh = new THREE.Mesh(armGeo, sweaterMat);
+  lArmMesh.position.y = -0.18;
+  lArmMesh.castShadow = true;
+  const lHand = new THREE.Mesh(handGeo, skinMat);
+  lHand.position.y = -0.4;
+  leftArm.add(lArmMesh, lHand);
+  bodyGroup.add(leftArm);
+
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.27, 0.92, 0);
+  const rArmMesh = new THREE.Mesh(armGeo, sweaterMat);
+  rArmMesh.position.y = -0.18;
+  rArmMesh.castShadow = true;
+  const rHand = new THREE.Mesh(handGeo, skinMat);
+  rHand.position.y = -0.4;
+  rightArm.add(rArmMesh, rHand);
+  bodyGroup.add(rightArm);
+
+  // Carried Diaper Stack in front of chest
+  const carryStackGroup = new THREE.Group();
+  carryStackGroup.position.set(0, 0.62, 0.34);
+  bodyGroup.add(carryStackGroup);
+
+  const carriedDiapers: THREE.Group[] = [];
+  for (let i = 0; i < 6; i++) {
+    const d = createFoldedDiaperMesh(i % 3, shadowTex, false);
+    d.position.y = i * 0.13;
+    d.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.14;
+    d.visible = false;
+    carryStackGroup.add(d);
+    carriedDiapers.push(d);
+  }
+
+  // Carried Mini-Bin visual (shown when carrying the whole bathroom bin!)
+  const carriedMiniBinObj = createMiniBinVisualOnly(shadowTex);
+  carriedMiniBinObj.group.position.set(0, 0.48, 0.38);
+  carriedMiniBinObj.group.scale.setScalar(0.86);
+  carriedMiniBinObj.group.visible = false;
+  bodyGroup.add(carriedMiniBinObj.group);
+
+  return {
+    group,
+    bodyGroup,
+    leftLeg,
+    rightLeg,
+    leftArm,
+    rightArm,
+    head,
+    carryStackGroup,
+    carriedDiapers,
+    carriedMiniBin: carriedMiniBinObj.group,
+    carriedMiniBinFillMeshes: carriedMiniBinObj.fillMeshes,
+  };
+}
+
+export function createCribAndBaby(shadowTex: THREE.Texture): CribRig {
+  const group = new THREE.Group();
+  group.position.set(CRIB_POS.x, 0, CRIB_POS.z);
+
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: 0xc5a27d,
+    roughness: 0.68,
+    metalness: 0.0,
+  });
+  const creamMat = new THREE.MeshStandardMaterial({
+    color: 0xf7f2e8,
+    roughness: 0.85,
+  });
+  const blanketMat = new THREE.MeshStandardMaterial({
+    color: 0x89ab91,
+    roughness: 0.9,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xf5d2ba,
+    roughness: 0.65,
+  });
+
+  // Soft crib floor shadow
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.3, 1.8),
+    new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.42,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.015;
+  group.add(shadow);
+
+  // 4 Corner Posts
+  const postGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.92, 12);
+  const posts = [
+    [-0.86, -0.58],
+    [0.86, -0.58],
+    [-0.86, 0.58],
+    [0.86, 0.58],
+  ];
+  for (const [px, pz] of posts) {
+    const post = new THREE.Mesh(postGeo, woodMat);
+    post.position.set(px, 0.46, pz);
+    post.castShadow = true;
+    group.add(post);
+  }
+
+  // Mattress Base & Plush Mattress
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.1, 1.18), woodMat);
+  base.position.set(0, 0.28, 0);
+  base.castShadow = true;
+  group.add(base);
+
+  const mattress = new THREE.Mesh(
+    new THREE.BoxGeometry(1.66, 0.14, 1.1),
+    creamMat,
+  );
+  mattress.position.set(0, 0.39, 0);
+  mattress.receiveShadow = true;
+  group.add(mattress);
+
+  // Top Rails
+  const longRailGeo = new THREE.BoxGeometry(1.76, 0.07, 0.07);
+  const frontRail = new THREE.Mesh(longRailGeo, woodMat);
+  frontRail.position.set(0, 0.86, 0.58);
+  const backRail = new THREE.Mesh(longRailGeo, woodMat);
+  backRail.position.set(0, 0.86, -0.58);
+  group.add(frontRail, backRail);
+
+  const shortRailGeo = new THREE.BoxGeometry(0.07, 0.07, 1.2);
+  const leftRail = new THREE.Mesh(shortRailGeo, woodMat);
+  leftRail.position.set(-0.86, 0.86, 0);
+  const rightRail = new THREE.Mesh(shortRailGeo, woodMat);
+  rightRail.position.set(0.86, 0.86, 0);
+  group.add(leftRail, rightRail);
+
+  // Slats
+  const slatGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.52, 8);
+  for (let i = -5; i <= 5; i++) {
+    const sx = i * 0.14;
+    const fSlat = new THREE.Mesh(slatGeo, creamMat);
+    fSlat.position.set(sx, 0.58, 0.58);
+    const bSlat = new THREE.Mesh(slatGeo, creamMat);
+    bSlat.position.set(sx, 0.58, -0.58);
+    group.add(fSlat, bSlat);
+  }
+
+  // Sleeping Baby inside crib
+  const babyGroup = new THREE.Group();
+  babyGroup.position.set(-0.08, 0.48, 0);
+  group.add(babyGroup);
+
+  const swaddle = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.14, 0.26, 8, 14),
+    blanketMat,
+  );
+  swaddle.rotation.z = Math.PI / 2;
+  babyGroup.add(swaddle);
+
+  const babyHead = new THREE.Mesh(
+    new THREE.SphereGeometry(0.125, 14, 14),
+    skinMat,
+  );
+  babyHead.position.set(-0.24, 0.04, 0);
+  babyGroup.add(babyHead);
+
+  const beanie = new THREE.Mesh(
+    new THREE.SphereGeometry(0.13, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    new THREE.MeshStandardMaterial({ color: 0xe6c4b8, roughness: 0.85 }),
+  );
+  beanie.position.set(-0.26, 0.05, 0);
+  beanie.rotation.z = 0.6;
+  babyGroup.add(beanie);
+
+  // Pastel Crib Mobile Arch + Rotating Stars
+  const mobileArm = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.02, 0.02, 0.72, 8),
+    woodMat,
+  );
+  mobileArm.position.set(0.1, 1.18, -0.55);
+  group.add(mobileArm);
+
+  const mobileCross = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.018, 0.018, 0.55, 8),
+    woodMat,
+  );
+  mobileCross.rotation.x = Math.PI / 2;
+  mobileCross.position.set(0.1, 1.52, -0.28);
+  group.add(mobileCross);
+
+  const mobileSpinner = new THREE.Group();
+  mobileSpinner.position.set(0.1, 1.44, -0.02);
+  group.add(mobileSpinner);
+
+  const charmColors = [0xe4b8a8, 0xb6cad8, 0xc3d6c4, 0xf2dfb4];
+  for (let i = 0; i < 4; i++) {
+    const angle = (i / 4) * Math.PI * 2;
+    const arm = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.008, 0.008, 0.24, 6),
+      woodMat,
+    );
+    arm.rotation.z = Math.PI / 2;
+    arm.rotation.y = angle;
+    arm.position.set(Math.cos(angle) * 0.12, 0, Math.sin(angle) * 0.12);
+    mobileSpinner.add(arm);
+
+    const charm = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.055, 0),
+      new THREE.MeshStandardMaterial({
+        color: charmColors[i],
+        roughness: 0.45,
+      }),
+    );
+    charm.position.set(Math.cos(angle) * 0.22, -0.1, Math.sin(angle) * 0.22);
+    mobileSpinner.add(charm);
+  }
+
+  // Warm Nightlight Lamp next to crib
+  const lampBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.09, 0.11, 0.08, 12),
+    woodMat,
+  );
+  lampBase.position.set(-1.15, 0.04, -0.45);
+  group.add(lampBase);
+
+  const nightLightGlow = new THREE.Mesh(
+    new THREE.SphereGeometry(0.12, 14, 14),
+    new THREE.MeshStandardMaterial({
+      color: 0xffecd1,
+      emissive: 0xffd296,
+      emissiveIntensity: 0.9,
+      roughness: 0.4,
+    }),
+  );
+  nightLightGlow.position.set(-1.15, 0.2, -0.45);
+  group.add(nightLightGlow);
+
+  return { group, babyGroup, mobileSpinner, nightLightGlow };
+}
+
+export function createKitchenBin(shadowTex: THREE.Texture): KitchenBinRig {
+  const group = new THREE.Group();
+  group.position.set(KITCHEN_BIN_POS.x, 0, KITCHEN_BIN_POS.z);
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0xf4f0e8,
+    roughness: 0.45,
+    metalness: 0.04,
+  });
+  const lidMat = new THREE.MeshStandardMaterial({
+    color: 0x8ea894,
+    roughness: 0.35,
+    metalness: 0.08,
+  });
+  const metalMat = new THREE.MeshStandardMaterial({
+    color: 0xc2c8c9,
+    roughness: 0.25,
+    metalness: 0.85,
+  });
+
+  // Drop-zone floor indicator ring
+  const dropRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.62, 0.78, 36),
+    new THREE.MeshBasicMaterial({
+      color: 0x8ea894,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  dropRing.rotation.x = -Math.PI / 2;
+  dropRing.position.y = 0.025;
+  group.add(dropRing);
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.1, 1.1),
+    new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.5,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.015;
+  group.add(shadow);
+
+  // Main tall bin cylinder
+  const binBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.32, 0.28, 0.86, 20),
+    bodyMat,
+  );
+  binBody.position.y = 0.43;
+  binBody.castShadow = true;
+  group.add(binBody);
+
+  // Chrome collar rim
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.325, 0.025, 10, 24),
+    metalMat,
+  );
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.86;
+  group.add(rim);
+
+  // Foot pedal
+  const pedal = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.04, 0.14),
+    metalMat,
+  );
+  pedal.position.set(0, 0.04, 0.33);
+  group.add(pedal);
+
+  // Hinged Lid
+  const lidPivot = new THREE.Group();
+  lidPivot.position.set(0, 0.87, -0.28);
+  group.add(lidPivot);
+
+  const lidDome = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28, 0.33, 0.12, 20),
+    lidMat,
+  );
+  lidDome.position.set(0, 0.05, 0.28);
+  lidDome.castShadow = true;
+  lidPivot.add(lidDome);
+
+  const lidHandle = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.03, 0.04),
+    metalMat,
+  );
+  lidHandle.position.set(0, 0.12, 0.48);
+  lidPivot.add(lidHandle);
+
+  return { group, lidPivot, dropRing };
+}
+
+function createMiniBinVisualOnly(shadowTex: THREE.Texture): {
+  group: THREE.Group;
+  fillMeshes: THREE.Group[];
+} {
+  const group = new THREE.Group();
+
+  const bucketMat = new THREE.MeshStandardMaterial({
+    color: 0xb7c7d4,
+    roughness: 0.42,
+    metalness: 0.05,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: 0xf4efe6,
+    roughness: 0.35,
+  });
+  const handleMat = new THREE.MeshStandardMaterial({
+    color: 0x798a96,
+    roughness: 0.3,
+    metalness: 0.65,
+  });
+
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.26, 0.21, 0.44, 18),
+    bucketMat,
+  );
+  body.position.y = 0.22;
+  body.castShadow = true;
+  group.add(body);
+
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.265, 0.025, 8, 20),
+    rimMat,
+  );
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.44;
+  group.add(rim);
+
+  const handle = new THREE.Mesh(
+    new THREE.TorusGeometry(0.25, 0.016, 8, 20, Math.PI),
+    handleMat,
+  );
+  handle.position.y = 0.44;
+  handle.rotation.z = 0.22;
+  group.add(handle);
+
+  // 5 visual diaper slots peeking out inside the bin
+  const fillMeshes: THREE.Group[] = [];
+  const offsets = [
+    [-0.07, 0.35, -0.05],
+    [0.07, 0.36, -0.05],
+    [-0.06, 0.39, 0.06],
+    [0.07, 0.4, 0.06],
+    [0.0, 0.46, 0.0],
+  ];
+  for (let i = 0; i < MINI_BIN_CAPACITY; i++) {
+    const miniDiaper = createFoldedDiaperMesh(i % 3, shadowTex, false);
+    miniDiaper.scale.setScalar(0.62);
+    miniDiaper.position.set(offsets[i][0], offsets[i][1], offsets[i][2]);
+    miniDiaper.rotation.y = i * 0.9;
+    miniDiaper.visible = false;
+    group.add(miniDiaper);
+    fillMeshes.push(miniDiaper);
+  }
+
+  return { group, fillMeshes };
+}
+
+export function createBathroomMiniBin(shadowTex: THREE.Texture): MiniBinRig {
+  const { group, fillMeshes } = createMiniBinVisualOnly(shadowTex);
+  group.position.set(BATHROOM_BIN_DOCK_POS.x, 0, BATHROOM_BIN_DOCK_POS.z);
+
+  const dockPad = new THREE.Mesh(
+    new THREE.RingGeometry(0.42, 0.54, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0x8ea7ba,
+      transparent: true,
+      opacity: 0.5,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  dockPad.rotation.x = -Math.PI / 2;
+  dockPad.position.y = 0.022;
+  group.add(dockPad);
+
+  return { group, fillMeshes, dockPad };
+}
+
+export function buildApartmentEnvironment(
+  scene: THREE.Scene,
+  textures: ProceduralTextureSet,
+): void {
+  // Subtle infinite warm sand-taupe ground outside the apartment floor
+  const outerGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(80, 80),
+    new THREE.MeshStandardMaterial({
+      color: 0xd2c7b6,
+      roughness: 0.95,
+    }),
+  );
+  outerGround.rotation.x = -Math.PI / 2;
+  outerGround.position.y = -0.03;
+  outerGround.receiveShadow = true;
+  scene.add(outerGround);
+
+  // Main Apartment Hardwood Floor
+  const w = APARTMENT_BOUNDS.maxX - APARTMENT_BOUNDS.minX;
+  const d = APARTMENT_BOUNDS.maxZ - APARTMENT_BOUNDS.minZ;
+  const mainFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, d),
+    new THREE.MeshStandardMaterial({
+      map: textures.woodColor,
+      bumpMap: textures.woodBump,
+      bumpScale: 0.015,
+      roughness: 0.72,
+      metalness: 0.02,
+    }),
+  );
+  mainFloor.rotation.x = -Math.PI / 2;
+  mainFloor.position.y = 0;
+  mainFloor.receiveShadow = true;
+  scene.add(mainFloor);
+
+  // Bathroom Tile Floor Zone (offset +0.015 Y so zero Z-fighting)
+  const bathFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.3, 4.7),
+    new THREE.MeshStandardMaterial({
+      map: textures.bathTileColor,
+      roughness: 0.48,
+      metalness: 0.04,
+    }),
+  );
+  bathFloor.rotation.x = -Math.PI / 2;
+  bathFloor.position.set(-4.55, 0.012, 3.05);
+  bathFloor.receiveShadow = true;
+  scene.add(bathFloor);
+
+  // Kitchen Terrazzo Floor Zone
+  const kitchenFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.7, d),
+    new THREE.MeshStandardMaterial({
+      map: textures.kitchenTileColor,
+      roughness: 0.54,
+      metalness: 0.03,
+    }),
+  );
+  kitchenFloor.rotation.x = -Math.PI / 2;
+  kitchenFloor.position.set(4.85, 0.012, 0);
+  kitchenFloor.receiveShadow = true;
+  scene.add(kitchenFloor);
+
+  // Woven Nursery Rug
+  const nurseryRug = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.4, 2.7),
+    new THREE.MeshStandardMaterial({
+      map: textures.rugColor,
+      roughness: 0.95,
+    }),
+  );
+  nurseryRug.rotation.x = -Math.PI / 2;
+  nurseryRug.position.set(-4.6, 0.018, -2.5);
+  nurseryRug.receiveShadow = true;
+  scene.add(nurseryRug);
+
+  // Living Room Soft Cream Rug
+  const livingRug = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.8, 2.2),
+    new THREE.MeshStandardMaterial({
+      color: 0xeae2d2,
+      roughness: 0.94,
+    }),
+  );
+  livingRug.rotation.x = -Math.PI / 2;
+  livingRug.position.set(0.35, 0.018, -2.3);
+  livingRug.receiveShadow = true;
+  scene.add(livingRug);
+
+  // Cutaway Low Minimalist Walls (so camera always has clear sightlines!)
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0xebe4d6,
+    roughness: 0.88,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0xbfa485,
+    roughness: 0.72,
+  });
+
+  const addWall = (cx: number, cz: number, wx: number, wz: number, h = 1.25) => {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(wx, h, wz), wallMat);
+    wall.position.set(cx, h / 2, cz);
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    scene.add(wall);
+
+    const cap = new THREE.Mesh(
+      new THREE.BoxGeometry(wx + 0.03, 0.06, wz + 0.03),
+      trimMat,
+    );
+    cap.position.set(cx, h + 0.03, cz);
+    scene.add(cap);
+  };
+
+  // Outer perimeter walls (back & sides taller, front low curb so 3/4 view is crisp)
+  addWall(0, APARTMENT_BOUNDS.minZ - 0.12, w + 0.48, 0.24, 1.55); // North
+  addWall(APARTMENT_BOUNDS.minX - 0.12, 0, 0.24, d + 0.48, 1.45); // West
+  addWall(APARTMENT_BOUNDS.maxX + 0.12, 0, 0.24, d + 0.48, 1.45); // East
+  addWall(0, APARTMENT_BOUNDS.maxZ + 0.1, w + 0.44, 0.2, 0.42); // South low sill
+
+  // Interior partition walls (matching APARTMENT_OBSTACLES)
+  addWall(-5.7, 0.6, 3.0, 0.22, 1.15); // Nursery / Bathroom divider
+  addWall(-1.8, -3.525, 0.24, 3.75, 1.25); // Wing top wall
+  addWall(-1.8, 3.675, 0.24, 3.45, 0.95); // Wing bottom wall
+  addWall(2.5, -3.55, 0.24, 3.7, 1.25); // Kitchen top wall
+
+  // Furniture props
+  const woodFurnMat = new THREE.MeshStandardMaterial({
+    color: 0xc2a07b,
+    roughness: 0.72,
+  });
+  const sofaMat = new THREE.MeshStandardMaterial({
+    color: 0xb6a997,
+    roughness: 0.9,
+  });
+  const ceramicMat = new THREE.MeshStandardMaterial({
+    color: 0xf6f3ec,
+    roughness: 0.25,
+    metalness: 0.05,
+  });
+  const counterTopMat = new THREE.MeshStandardMaterial({
+    color: 0xf1ede4,
+    roughness: 0.35,
+    metalness: 0.04,
+  });
+
+  // Changing Table (Nursery)
+  const changeTable = new THREE.Mesh(
+    new THREE.BoxGeometry(0.75, 0.85, 1.35),
+    woodFurnMat,
+  );
+  changeTable.position.set(-6.55, 0.425, -0.8);
+  changeTable.castShadow = true;
+  const changePad = new THREE.Mesh(
+    new THREE.BoxGeometry(0.64, 0.08, 1.18),
+    ceramicMat,
+  );
+  changePad.position.set(-6.55, 0.89, -0.8);
+  scene.add(changeTable, changePad);
+
+  // Living Room Sofa + Cushions + Ottoman
+  const sofaBase = new THREE.Mesh(
+    new THREE.BoxGeometry(2.2, 0.38, 1.05),
+    sofaMat,
+  );
+  sofaBase.position.set(0.4, 0.22, -4.25);
+  sofaBase.castShadow = true;
+  const sofaBack = new THREE.Mesh(
+    new THREE.BoxGeometry(2.2, 0.46, 0.26),
+    sofaMat,
+  );
+  sofaBack.position.set(0.4, 0.56, -4.64);
+  const sofaArmL = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.34, 1.05),
+    sofaMat,
+  );
+  sofaArmL.position.set(-0.58, 0.44, -4.25);
+  const sofaArmR = sofaArmL.clone();
+  sofaArmR.position.set(1.38, 0.44, -4.25);
+  scene.add(sofaBase, sofaBack, sofaArmL, sofaArmR);
+
+  const ottoman = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.4, 0.34, 18),
+    new THREE.MeshStandardMaterial({ color: 0xdfd3c2, roughness: 0.88 }),
+  );
+  ottoman.position.set(0.42, 0.17, -2.6);
+  ottoman.castShadow = true;
+  scene.add(ottoman);
+
+  // Bathroom Tub
+  const tubOuter = new THREE.Mesh(
+    new THREE.BoxGeometry(1.3, 0.56, 2.55),
+    ceramicMat,
+  );
+  tubOuter.position.set(-6.25, 0.28, 3.72);
+  tubOuter.castShadow = true;
+  const tubInner = new THREE.Mesh(
+    new THREE.BoxGeometry(0.95, 0.08, 2.15),
+    new THREE.MeshStandardMaterial({ color: 0xc8dce3, roughness: 0.2 }),
+  );
+  tubInner.position.set(-6.25, 0.54, 3.72);
+  scene.add(tubOuter, tubInner);
+
+  // Kitchen Counter & Island
+  const kCounter = new THREE.Mesh(
+    new THREE.BoxGeometry(3.55, 0.88, 1.05),
+    woodFurnMat,
+  );
+  kCounter.position.set(5.12, 0.44, -4.38);
+  kCounter.castShadow = true;
+  const kCounterTop = new THREE.Mesh(
+    new THREE.BoxGeometry(3.62, 0.07, 1.12),
+    counterTopMat,
+  );
+  kCounterTop.position.set(5.12, 0.91, -4.38);
+  scene.add(kCounter, kCounterTop);
+
+  const kIsland = new THREE.Mesh(
+    new THREE.BoxGeometry(1.4, 0.85, 1.3),
+    new THREE.MeshStandardMaterial({ color: 0xb7c8b8, roughness: 0.72 }),
+  );
+  kIsland.position.set(4.9, 0.425, -0.55);
+  kIsland.castShadow = true;
+  const kIslandTop = new THREE.Mesh(
+    new THREE.BoxGeometry(1.5, 0.07, 1.4),
+    counterTopMat,
+  );
+  kIslandTop.position.set(4.9, 0.88, -0.55);
+  scene.add(kIsland, kIslandTop);
+}

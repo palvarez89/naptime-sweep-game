@@ -1,0 +1,6 @@
+{
+  "name": "Naptime Sweep",
+  "description": "A cozy 3D incremental stealth game where a tired dad tiptoes around a sleeping baby's crib to gather folded diapers into the kitchen bin before naptime ends.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

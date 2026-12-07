@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { HudOverlay } from './components/HudOverlay';
+import { EndNapModal, PauseModal } from './components/StatusModal';
+import { TitleOverlay } from './components/TitleOverlay';
+import { createInitialUpgrades } from './game/logic';
+import { NaptimeSceneController } from './game/SceneController';
+import {
+  EndRunSnapshot,
+  HudSnapshot,
+  MINI_BIN_CAPACITY,
+  UpgradeId,
+  UpgradeLevels,
+} from './game/types';
+
+const INITIAL_HUD: HudSnapshot = {
+  screen: 'title',
+  napLevel: 1,
+  stars: 0,
+  timeRemaining: 46,
+  totalNapTime: 46,
+  wakeMeter: 0,
+  floorDiapers: 4,
+  carriedDiapers: 0,
+  carryCapacity: 1,
+  miniBinPurchased: false,
+  miniBinStored: 0,
+  miniBinCapacity: MINI_BIN_CAPACITY,
+  carryingMiniBin: false,
+  totalDiapersLeft: 4,
+  totalDiapersInNap: 4,
+  binnedThisNap: 0,
+  nearMiniBin: false,
+  nearKitchenBin: false,
+  kickUnlocked: false,
+  isTiptoeing: false,
+  muted: false,
+};
+
+export default function App() {
+  const canvasMountRef = useRef<HTMLDivElement | null>(null);
+  const controllerRef = useRef<NaptimeSceneController | null>(null);
+
+  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [endSummary, setEndSummary] = useState<EndRunSnapshot | null>(null);
+  const [upgrades, setUpgrades] = useState<UpgradeLevels>(createInitialUpgrades);
+
+  useEffect(() => {
+    const mountEl = canvasMountRef.current;
+    if (!mountEl) return;
+
+    const controller = new NaptimeSceneController(mountEl, {
+      onHudUpdate: (snapshot) => {
+        setHud(snapshot);
+      },
+      onRunEnded: (summary) => {
+        setEndSummary(summary);
+        setUpgrades(controller.getUpgrades());
+      },
+    });
+    controllerRef.current = controller;
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      controller.startFreshGame();
+    } else {
+      document.body.dataset.state = 'title';
+    }
+
+    return () => {
+      controller.dispose();
+      controllerRef.current = null;
+    };
+  }, []);
+
+  const handleStartFromTitle = useCallback(() => {
+    setEndSummary(null);
+    controllerRef.current?.startFreshGame();
+    setUpgrades(createInitialUpgrades());
+  }, []);
+
+  const handleContinueFromModal = useCallback(() => {
+    if (!controllerRef.current || !endSummary) return;
+    setEndSummary(null);
+    if (endSummary.victory) {
+      controllerRef.current.startNextNap();
+    } else {
+      controllerRef.current.retrySameNap();
+    }
+  }, [endSummary]);
+
+  const handleBuyUpgrade = useCallback((id: UpgradeId) => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    if (ctrl.buyUpgrade(id)) {
+      setUpgrades(ctrl.getUpgrades());
+    }
+  }, []);
+
+  const handleReturnTitle = useCallback(() => {
+    setEndSummary(null);
+    controllerRef.current?.returnToTitle();
+  }, []);
+
+  return (
+    <main className="relative w-full h-full overflow-hidden bg-[#e6dfd3]">
+      {/* Isolated WebGL canvas container */}
+      <div
+        ref={canvasMountRef}
+        data-testid="game-canvas"
+        className="absolute inset-0 w-full h-full"
+      />
+
+      {hud.screen === 'title' && (
+        <TitleOverlay onStart={handleStartFromTitle} />
+      )}
+
+      {(hud.screen === 'playing' || hud.screen === 'paused') && (
+        <HudOverlay
+          hud={hud}
+          onToggleMute={() => controllerRef.current?.toggleMute()}
+          onPause={() => controllerRef.current?.pauseGame()}
+          onRestart={() => controllerRef.current?.retrySameNap()}
+        />
+      )}
+
+      {hud.screen === 'paused' && (
+        <PauseModal
+          onResume={() => controllerRef.current?.resumeGame()}
+          onRestart={() => controllerRef.current?.retrySameNap()}
+          onTitle={handleReturnTitle}
+        />
+      )}
+
+      {hud.screen === 'gameover' && endSummary && (
+        <EndNapModal
+          summary={endSummary}
+          stars={hud.stars}
+          upgrades={upgrades}
+          onBuyUpgrade={handleBuyUpgrade}
+          onContinue={handleContinueFromModal}
+          onTitle={handleReturnTitle}
+        />
+      )}
+    </main>
+  );
+}
