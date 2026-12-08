@@ -79,6 +79,9 @@ export default function App() {
         setEndSummary(summary);
         setUpgrades(controller.getUpgrades());
       },
+      onUpgradesChange: (nextUpgrades) => {
+        setUpgrades(nextUpgrades);
+      },
     });
     controllerRef.current = controller;
 
@@ -136,6 +139,38 @@ export default function App() {
     controllerRef.current?.triggerPacifierSoothe();
   }, []);
 
+  const handleDebugGrantStars = useCallback((amount = 500) => {
+    controllerRef.current?.debugGrantStars(amount);
+  }, []);
+
+  const handleDebugSetUpgrade = useCallback((id: UpgradeId, level: number) => {
+    controllerRef.current?.debugSetUpgradeLevel(id, level);
+  }, []);
+
+  const handleDebugMaxAll = useCallback(() => {
+    controllerRef.current?.debugMaxAllUpgrades();
+  }, []);
+
+  const handleDebugReset = useCallback(() => {
+    controllerRef.current?.debugResetUpgrades();
+  }, []);
+
+  const handleDebugJumpNap = useCallback((nap: number) => {
+    setEndSummary(null);
+    controllerRef.current?.debugJumpToNap(nap);
+  }, []);
+
+  const debugProps = {
+    upgrades,
+    stars: hud.stars,
+    napLevel: hud.napLevel,
+    onDebugGrantStars: handleDebugGrantStars,
+    onDebugSetUpgrade: handleDebugSetUpgrade,
+    onDebugMaxAll: handleDebugMaxAll,
+    onDebugReset: handleDebugReset,
+    onDebugJumpNap: handleDebugJumpNap,
+  };
+
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#e6dfd3]">
       {/* Isolated WebGL canvas container */}
@@ -164,6 +199,7 @@ export default function App() {
 
       {hud.screen === 'paused' && (
         <PauseModal
+          {...debugProps}
           onResume={() => controllerRef.current?.resumeGame()}
           onRestart={() => controllerRef.current?.retrySameNap()}
           onTitle={handleReturnTitle}
@@ -172,9 +208,8 @@ export default function App() {
 
       {hud.screen === 'gameover' && endSummary && (
         <EndNapModal
+          {...debugProps}
           summary={endSummary}
-          stars={hud.stars}
-          upgrades={upgrades}
           onBuyUpgrade={handleBuyUpgrade}
           onContinue={handleContinueFromModal}
           onTitle={handleReturnTitle}

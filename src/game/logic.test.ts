@@ -10,6 +10,7 @@ import {
   checkCreakingPlankTrigger,
   checkSqueakyToyTrigger,
   createInitialUpgrades,
+  createThrownDiaper,
   generateCreakingPlanks,
   generateDiapersForNap,
   generateSqueakyToys,
@@ -22,6 +23,7 @@ import {
   getMoveSpeed,
   getRollingCartCapacity,
   getTotalMaxUpgradeCost,
+  getUpgradeLockReason,
   hasMiniBinUpgrade,
   hasRollingCartUpgrade,
   isNapVictory,
@@ -32,6 +34,7 @@ import {
   stepDiaperPhysics,
   tryDepositToKitchenBin,
   tryDepositToMiniBin,
+  tryDropMiniBin,
   tryPickupWholeMiniBin,
   tryTogglePushRollingCart,
   APARTMENT_OBSTACLES,
@@ -262,7 +265,8 @@ test('rolling nursery cart holds 8+ diapers, pushes with Dad, and dumps whole lo
     rollingCartStored: 7,
   });
   assert.equal(dumpRes.deposited, 7);
-  assert.equal(dumpRes.newPushingCart, false);
+  // Keeps pushing without teleporting back to initial corner!
+  assert.equal(dumpRes.newPushingCart, true);
   assert.equal(dumpRes.newRollingCartStored, 0);
 });
 
@@ -285,9 +289,49 @@ test('pacifier soothe reduces wake meter, consumes charge, and grants hush durat
   assert.ok(res.hushDuration >= 2.5);
 });
 
-test('bathroom mini-bin holds up to 5 diapers and can be carried whole to kitchen bin', () => {
-  const storeRes = tryDepositToMiniBin({
+test('bathroom mini-bin starts in bathroom corner, moves anywhere, and does not teleport on empty', () => {
+  // Initial locations: mini-bin in bathroom corner, cart in kitchen corner
+  assert.ok(BATHROOM_BIN_DOCK_POS.x < -1.9 && BATHROOM_BIN_DOCK_POS.z > 0.7);
+  assert.equal(
+    resolveCircleAgainstAABBs(BATHROOM_BIN_DOCK_POS.x, BATHROOM_BIN_DOCK_POS.z, 0.32).collided,
+    false,
+  );
+  assert.ok(ROLLING_CART_DOCK_POS.x > 2.5 && ROLLING_CART_DOCK_POS.z > 3.0);
+  assert.equal(
+    resolveCircleAgainstAABBs(ROLLING_CART_DOCK_POS.x, ROLLING_CART_DOCK_POS.z, 0.38).collided,
+    false,
+  );
+  assert.ok(
+    Math.hypot(
+      ROLLING_CART_DOCK_POS.x - KITCHEN_BIN_POS.x,
+      ROLLING_CART_DOCK_POS.z - KITCHEN_BIN_POS.z,
+    ) > 1.5,
+  );
+
+  // Can pick up mini-bin even when empty (0 stored) to move it wherever desired
+  const pickEmpty = tryPickupWholeMiniBin({
     pos: BATHROOM_BIN_DOCK_POS,
+    miniBinPos: BATHROOM_BIN_DOCK_POS,
+    miniBinPurchased: true,
+    carryingMiniBin: false,
+    miniBinStored: 0,
+    carriedDiapers: 0,
+  });
+  assert.equal(pickEmpty.pickedUp, true);
+  assert.equal(pickEmpty.newCarryingMiniBin, true);
+
+  // Can place/drop mini-bin anywhere in the apartment (e.g. near nursery rug)
+  const dropRes = tryDropMiniBin({
+    dadPos: { x: -3.5, z: -1.2 },
+    facing: 0,
+    carryingMiniBin: true,
+  });
+  assert.equal(dropRes.dropped, true);
+  assert.equal(dropRes.newCarryingMiniBin, false);
+
+  const storeRes = tryDepositToMiniBin({
+    pos: dropRes.dropPos,
+    miniBinPos: dropRes.dropPos,
     miniBinPurchased: true,
     carryingMiniBin: false,
     carriedDiapers: 3,
@@ -298,7 +342,8 @@ test('bathroom mini-bin holds up to 5 diapers and can be carried whole to kitche
   assert.equal(storeRes.newCarried, 1);
 
   const pickRes = tryPickupWholeMiniBin({
-    pos: BATHROOM_BIN_DOCK_POS,
+    pos: dropRes.dropPos,
+    miniBinPos: dropRes.dropPos,
     miniBinPurchased: true,
     carryingMiniBin: false,
     miniBinStored: 5,
@@ -325,7 +370,8 @@ test('bathroom mini-bin holds up to 5 diapers and can be carried whole to kitche
     miniBinStored: 5,
   });
   assert.equal(dumpRes.deposited, 5);
-  assert.equal(dumpRes.newCarryingMiniBin, false);
+  // Keeps carrying emptied mini-bin without teleporting back to bathroom!
+  assert.equal(dumpRes.newCarryingMiniBin, true);
   assert.equal(dumpRes.newMiniBinStored, 0);
 });
 
@@ -391,5 +437,46 @@ test('nap victory requires floor, arms, mini-bin, and rolling cart all empty', (
       rollingCartStored: 0,
     }),
     true,
+  );
+});
+
+test('guided kick upgrade is locked until Soft Footwork kick upgrade is unlocked', () => {
+  const upgrades = createInitialUpgrades();
+  assert.ok(getUpgradeLockReason('curvedKick', upgrades) !== null);
+  const blocked = purchaseUpgrade(500, upgrades, 'curvedKick');
+  assert.equal(blocked.success, false);
+  assert.equal(blocked.newUpgrades.curvedKick, 0);
+
+  const unlockedKick = purchaseUpgrade(500, upgrades, 'kick');
+  assert.equal(unlockedKick.success, true);
+  assert.equal(getUpgradeLockReason('curvedKick', unlockedKick.newUpgrades), null);
+
+  const allowedCurved = purchaseUpgrade(
+    unlockedKick.newStars,
+    unlockedKick.newUpgrades,
+    'curvedKick',
+  );
+  assert.equal(allowedCurved.success, true);
+  assert.equal(allowedCurved.newUpgrades.curvedKick, 1);
+});
+
+test('throwing a diaper preserves weight and kind and launches forward with cooldown', () => {
+  const upgrades = createInitialUpgrades();
+  const thrown = createThrownDiaper({
+    id: 99,
+    kind: 'blowout',
+    dadPos: DAD_SPAWN_POS,
+    dirX: 1,
+    dirZ: 0,
+    upgrades,
+  });
+  assert.equal(thrown.kind, 'blowout');
+  assert.equal(thrown.weight, 2);
+  assert.ok(thrown.vx > 4.5);
+  assert.ok(thrown.vy > 1.5);
+  assert.ok(thrown.kickCooldown > 0.3);
+  assert.equal(
+    canPickupDiaper(DAD_SPAWN_POS, thrown, 0, 4, false, false),
+    false,
   );
 });

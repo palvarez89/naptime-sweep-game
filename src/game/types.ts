@@ -143,8 +143,8 @@ export const APARTMENT_BOUNDS = {
 export const CRIB_POS: Vec2 = { x: -5.1, z: -3.5 };
 export const CRIB_PILE_POS: Vec2 = { x: -4.25, z: -1.45 };
 export const KITCHEN_BIN_POS: Vec2 = { x: 5.5, z: 2.3 };
-export const BATHROOM_BIN_DOCK_POS: Vec2 = { x: -4.8, z: 3.1 };
-export const ROLLING_CART_DOCK_POS: Vec2 = { x: -0.45, z: 2.45 };
+export const BATHROOM_BIN_DOCK_POS: Vec2 = { x: -2.55, z: 4.75 };
+export const ROLLING_CART_DOCK_POS: Vec2 = { x: 6.45, z: 4.55 };
 export const DAD_SPAWN_POS: Vec2 = { x: 0.4, z: 0.6 };
 
 export const MINI_BIN_CAPACITY = 5;

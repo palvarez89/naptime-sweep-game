@@ -68,7 +68,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     name: 'Bathroom Mini-Bin',
     shortTag: 'Holds 5–9',
     description:
-      'Places a portable bin in the bathroom. Press E to carry it whole to the kitchen!',
+      'Starts in the bathroom corner. Press E to pick up, move, and set it down anywhere!',
     maxLevel: 3,
     baseCost: 65,
     costMultiplier: 2.35,
@@ -78,7 +78,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     name: 'Rolling Nursery Cart',
     shortTag: 'Holds 8+',
     description:
-      'Docks an 8-slot wheeled cart in the hall. Press E to roll and scoop straight to the kitchen!',
+      'Starts in the kitchen corner. Press E to roll, scoop diapers, and park it anywhere!',
     maxLevel: 4,
     baseCost: 130,
     costMultiplier: 1.9,
@@ -871,15 +871,13 @@ export function tryDepositToKitchenBin(params: {
   let newPushingCart = pushingCart;
   let newRollingCartStored = rollingCartStored;
 
-  if (carryingMiniBin) {
+  if (carryingMiniBin && miniBinStored > 0) {
     deposited += miniBinStored;
     newMiniBinStored = 0;
-    newCarryingMiniBin = false;
   }
-  if (pushingCart) {
+  if (pushingCart && rollingCartStored > 0) {
     deposited += rollingCartStored;
     newRollingCartStored = 0;
-    newPushingCart = false;
   }
   if (carriedDiapers > 0) {
     deposited += carriedDiapers;
@@ -898,6 +896,7 @@ export function tryDepositToKitchenBin(params: {
 
 export function tryDepositToMiniBin(params: {
   pos: Vec2;
+  miniBinPos?: Vec2;
   miniBinPurchased: boolean;
   carryingMiniBin: boolean;
   carriedDiapers: number;
@@ -906,6 +905,7 @@ export function tryDepositToMiniBin(params: {
 }): { storedNow: number; newCarried: number; newMiniBinStored: number } {
   const {
     pos,
+    miniBinPos = BATHROOM_BIN_DOCK_POS,
     miniBinPurchased,
     carryingMiniBin,
     carriedDiapers,
@@ -919,7 +919,7 @@ export function tryDepositToMiniBin(params: {
       newMiniBinStored: miniBinStored,
     };
   }
-  if (distanceBetween(pos, BATHROOM_BIN_DOCK_POS) > BATHROOM_BIN_RADIUS) {
+  if (distanceBetween(pos, miniBinPos) > BATHROOM_BIN_RADIUS) {
     return {
       storedNow: 0,
       newCarried: carriedDiapers,
@@ -944,6 +944,7 @@ export function tryDepositToMiniBin(params: {
 
 export function tryPickupWholeMiniBin(params: {
   pos: Vec2;
+  miniBinPos?: Vec2;
   miniBinPurchased: boolean;
   carryingMiniBin: boolean;
   miniBinStored: number;
@@ -958,6 +959,7 @@ export function tryPickupWholeMiniBin(params: {
 } {
   const {
     pos,
+    miniBinPos = BATHROOM_BIN_DOCK_POS,
     miniBinPurchased,
     carryingMiniBin,
     miniBinStored,
@@ -965,7 +967,7 @@ export function tryPickupWholeMiniBin(params: {
     miniBinCapacity = MINI_BIN_CAPACITY,
     pushingCart = false,
   } = params;
-  if (!miniBinPurchased || carryingMiniBin || pushingCart || miniBinStored <= 0) {
+  if (!miniBinPurchased || carryingMiniBin || pushingCart) {
     return {
       pickedUp: false,
       newCarryingMiniBin: carryingMiniBin,
@@ -973,10 +975,7 @@ export function tryPickupWholeMiniBin(params: {
       newCarriedDiapers: carriedDiapers,
     };
   }
-  if (
-    distanceBetween(pos, BATHROOM_BIN_DOCK_POS) >
-    BATHROOM_BIN_RADIUS + 0.25
-  ) {
+  if (distanceBetween(pos, miniBinPos) > BATHROOM_BIN_RADIUS + 0.25) {
     return {
       pickedUp: false,
       newCarryingMiniBin: carryingMiniBin,
@@ -991,6 +990,39 @@ export function tryPickupWholeMiniBin(params: {
     newCarryingMiniBin: true,
     newMiniBinStored: miniBinStored + absorbed,
     newCarriedDiapers: carriedDiapers - absorbed,
+  };
+}
+
+export function tryDropMiniBin(params: {
+  dadPos: Vec2;
+  facing: number;
+  carryingMiniBin: boolean;
+  obstacles?: AABB[];
+}): {
+  dropped: boolean;
+  newCarryingMiniBin: boolean;
+  dropPos: Vec2;
+} {
+  const {
+    dadPos,
+    facing,
+    carryingMiniBin,
+    obstacles = APARTMENT_OBSTACLES,
+  } = params;
+  if (!carryingMiniBin) {
+    return {
+      dropped: false,
+      newCarryingMiniBin: false,
+      dropPos: { ...dadPos },
+    };
+  }
+  const rawX = dadPos.x + Math.sin(facing) * 0.58;
+  const rawZ = dadPos.z + Math.cos(facing) * 0.58;
+  const resolved = resolveCircleAgainstAABBs(rawX, rawZ, 0.32, obstacles);
+  return {
+    dropped: true,
+    newCarryingMiniBin: false,
+    dropPos: { x: resolved.x, z: resolved.z },
   };
 }
 
@@ -1116,10 +1148,62 @@ export function isNapVictory(params: {
   );
 }
 
+export function getUpgradeLockReason(
+  id: UpgradeId,
+  upgrades: UpgradeLevels,
+): string | null {
+  if (id === 'curvedKick' && upgrades.kick < 1) {
+    return 'Requires Soft Footwork';
+  }
+  return null;
+}
+
+export function createThrownDiaper(params: {
+  id: number;
+  kind: 'standard' | 'blowout';
+  dadPos: Vec2;
+  dirX: number;
+  dirZ: number;
+  upgrades: UpgradeLevels;
+}): DiaperItem {
+  const { id, kind, dadPos, dirX, dirZ, upgrades } = params;
+  const len = Math.hypot(dirX, dirZ) || 1;
+  const nx = dirX / len;
+  const nz = dirZ / len;
+  const throwSpeed =
+    (5.8 + upgrades.speed * 0.25) * (kind === 'blowout' ? 0.88 : 1.0);
+
+  const spawnPos = resolveCircleAgainstAABBs(
+    dadPos.x + nx * 0.44,
+    dadPos.z + nz * 0.44,
+    kind === 'blowout' ? 0.28 : 0.24,
+  );
+
+  return {
+    id,
+    kind,
+    weight: kind === 'blowout' ? 2 : 1,
+    x: spawnPos.x,
+    y: 0.62,
+    z: spawnPos.z,
+    vx: nx * throwSpeed,
+    vy: 2.35,
+    vz: nz * throwSpeed,
+    rotationY: Math.atan2(nx, nz),
+    tiltX: 0.12,
+    tiltZ: 0,
+    spinVel: 6.0,
+    tintIndex: id % 3,
+    kickCooldown: 0.42,
+    bounceSquash: 0.25,
+  };
+}
+
 export function purchaseUpgrade(
   stars: number,
   upgrades: UpgradeLevels,
   id: UpgradeId,
+  bypassRequirements = false,
 ): { success: boolean; newStars: number; newUpgrades: UpgradeLevels } {
   const def = UPGRADE_CATALOG.find((u) => u.id === id);
   if (!def) return { success: false, newStars: stars, newUpgrades: upgrades };
@@ -1127,7 +1211,10 @@ export function purchaseUpgrade(
   if (current >= def.maxLevel) {
     return { success: false, newStars: stars, newUpgrades: upgrades };
   }
-  const cost = getUpgradeCost(def, current);
+  if (!bypassRequirements && getUpgradeLockReason(id, upgrades) !== null) {
+    return { success: false, newStars: stars, newUpgrades: upgrades };
+  }
+  const cost = bypassRequirements ? 0 : getUpgradeCost(def, current);
   if (stars < cost) {
     return { success: false, newStars: stars, newUpgrades: upgrades };
   }

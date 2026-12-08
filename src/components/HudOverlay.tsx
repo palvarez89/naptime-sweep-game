@@ -141,13 +141,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   if (hud.blockedBlowoutHint) {
     contextHint = 'Heavy blowout diaper needs 2 free arm slots!';
   } else if (hud.pushingCart) {
-    contextHint = `Pushing Cart (${hud.rollingCartStored}/${hud.rollingCartCapacity}) — Roll to Kitchen Bin (E to Park)`;
-  } else if (hud.nearRollingCart) {
-    contextHint = `Press E to roll Nursery Cart (${hud.rollingCartStored}/${hud.rollingCartCapacity})`;
+    contextHint = `Pushing Cart (${hud.rollingCartStored}/${hud.rollingCartCapacity}) — Kitchen Bin to Empty · E to Park`;
   } else if (hud.carryingMiniBin) {
-    contextHint = `Carrying Bathroom Bin (${hud.miniBinStored}) — Take to Kitchen Bin`;
-  } else if (hud.nearMiniBin && hud.miniBinStored > 0) {
-    contextHint = `Press E to grab entire Mini-Bin (${hud.miniBinStored}/${hud.miniBinCapacity})`;
+    contextHint = `Carrying Mini-Bin (${hud.miniBinStored}/${hud.miniBinCapacity}) — Kitchen Bin to Empty · E to Place`;
+  } else if (hud.nearRollingCart) {
+    contextHint = `Press E to roll Cart (${hud.rollingCartStored}/${hud.rollingCartCapacity})`;
+  } else if (hud.nearMiniBin) {
+    contextHint = `Press E to move Mini-Bin (${hud.miniBinStored}/${hud.miniBinCapacity})`;
   } else if (hushActive) {
     contextHint = `Pacifier Hush Active (${hud.hushRemaining.toFixed(1)}s)`;
   } else if (hud.carriedDiapers >= hud.carryCapacity) {
@@ -167,14 +167,22 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     actionLabel = 'Park';
     actionEnabled = true;
     actionColorClass = 'bg-[#5e7b91] active:bg-[#4c677b] text-[#fcfaf5] border-[#4b6478]';
+  } else if (hud.carryingMiniBin) {
+    actionLabel = 'Drop Bin';
+    actionEnabled = true;
+    actionColorClass = 'bg-[#5e7b91] active:bg-[#4c677b] text-[#fcfaf5] border-[#4b6478]';
   } else if (hud.nearRollingCart) {
     actionLabel = 'Roll Cart';
     actionEnabled = true;
     actionColorClass = 'bg-[#6f8f76] active:bg-[#5c7a62] text-[#fcfaf5] border-[#57755d]';
-  } else if (hud.nearMiniBin && hud.miniBinStored > 0) {
+  } else if (hud.nearMiniBin) {
     actionLabel = 'Grab Bin';
     actionEnabled = true;
     actionColorClass = 'bg-[#5e7b91] active:bg-[#4c677b] text-[#fcfaf5] border-[#4b6478]';
+  } else if (hud.carriedDiapers > 0 && !hud.carryingMiniBin) {
+    actionLabel = 'Throw';
+    actionEnabled = true;
+    actionColorClass = 'bg-[#c87d55] active:bg-[#ad6742] text-[#fcfaf5] border-[#9e5b38]';
   } else if (hud.kickUnlocked) {
     actionLabel = 'Kick';
     actionEnabled = true;
@@ -504,7 +512,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           ) : (
             <div className="px-3.5 py-1 rounded-full bg-[rgba(250,246,238,0.78)] text-[11px] font-medium text-[#6f665b] text-center">
               Kitchen Bin (Right) · Shift / Gentle Stick to Tiptoe
-              {hud.kickUnlocked ? ' · Space Kick' : ''}
+              {hud.carriedDiapers > 0 && !hud.carryingMiniBin
+                ? hud.kickUnlocked
+                  ? ' · F Throw · Space Kick'
+                  : ' · Space / F Throw'
+                : hud.kickUnlocked
+                  ? ' · Space Kick'
+                  : ''}
               {hud.pacifierUnlocked ? ' · Q Soothe' : ''}
             </div>
           )}

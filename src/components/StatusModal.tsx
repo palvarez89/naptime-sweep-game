@@ -1,8 +1,171 @@
-import React from 'react';
-import { getUpgradeCost, UPGRADE_CATALOG } from '../game/logic';
+import React, { useState } from 'react';
+import {
+  getUpgradeCost,
+  getUpgradeLockReason,
+  UPGRADE_CATALOG,
+} from '../game/logic';
 import { EndRunSnapshot, UpgradeId, UpgradeLevels } from '../game/types';
 
-interface PauseModalProps {
+export interface DebugModalCallbacks {
+  upgrades: UpgradeLevels;
+  stars: number;
+  napLevel: number;
+  onDebugGrantStars: (amount?: number) => void;
+  onDebugSetUpgrade: (id: UpgradeId, level: number) => void;
+  onDebugMaxAll: () => void;
+  onDebugReset: () => void;
+  onDebugJumpNap: (nap: number) => void;
+}
+
+const DebugToolsPanel: React.FC<DebugModalCallbacks> = ({
+  upgrades,
+  stars,
+  napLevel,
+  onDebugGrantStars,
+  onDebugSetUpgrade,
+  onDebugMaxAll,
+  onDebugReset,
+  onDebugJumpNap,
+}) => {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="mt-4 pt-3 border-t border-[#e2d8c8] text-left">
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          data-testid="toggle-debug-tools"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            setOpen((prev) => !prev);
+          }}
+          className="px-3 py-1.5 rounded-xl bg-[#efe9dc] hover:bg-[#e5ddd0] border border-[#dcd2c3] text-xs font-semibold text-[#5b5247] cursor-pointer transition-colors"
+        >
+          {open ? 'Hide Debug Tools' : 'Debug Tools'}
+        </button>
+        <span className="text-[11px] font-medium text-[#8a7f72] tabular-nums">
+          Nap #{napLevel} · ★ {stars}
+        </span>
+      </div>
+
+      {open && (
+        <div
+          data-testid="debug-panel"
+          className="mt-2.5 rounded-2xl bg-[#f3ede2] border border-[#ddd2c1] p-2.5 flex flex-col gap-2.5"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="debug-add-stars"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onDebugGrantStars(500);
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-[#f2e2c4] hover:bg-[#ead4ae] border border-[#dec79f] text-xs font-semibold text-[#7b521c] cursor-pointer"
+            >
+              +500 ★
+            </button>
+            <button
+              type="button"
+              data-testid="debug-max-upgrades"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onDebugMaxAll();
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-[#dfe9e1] hover:bg-[#d1dfd4] border border-[#b8cbbd] text-xs font-semibold text-[#3c5942] cursor-pointer"
+            >
+              Max All
+            </button>
+            <button
+              type="button"
+              data-testid="debug-reset-upgrades"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onDebugReset();
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-[#efe4dc] hover:bg-[#e7d6cb] border border-[#dac2b3] text-xs font-semibold text-[#7b4f3d] cursor-pointer"
+            >
+              Reset Upgrades
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#7d7265] mr-1">
+              Jump Nap:
+            </span>
+            {[1, 4, 5, 15, 25].map((nap) => (
+              <button
+                key={nap}
+                type="button"
+                data-testid={`debug-nap-${nap}`}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onDebugJumpNap(nap);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer border ${
+                  napLevel === nap
+                    ? 'bg-[#6f8f76] text-[#fcfaf5] border-[#5d7b64]'
+                    : 'bg-[#faf6ee] hover:bg-[#ebe3d4] text-[#554c42] border-[#d9cfbf]'
+                }`}
+              >
+                #{nap}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {UPGRADE_CATALOG.map((def) => {
+              const lvl = upgrades[def.id];
+              return (
+                <div
+                  key={def.id}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-[#faf6ee] border border-[#dfd6c6] px-2.5 py-1.5"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#3d3832] truncate">
+                      {def.name}
+                    </div>
+                    <div className="text-[10px] font-bold text-[#7d7265] tabular-nums">
+                      Lv {lvl}/{def.maxLevel}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      data-debug-dec={def.id}
+                      disabled={lvl <= 0}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onDebugSetUpgrade(def.id, lvl - 1);
+                      }}
+                      className="w-6 h-6 rounded-lg bg-[#efe9dc] hover:bg-[#e2dacb] disabled:opacity-40 text-xs font-bold text-[#49423a] cursor-pointer disabled:cursor-default"
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      data-debug-inc={def.id}
+                      disabled={lvl >= def.maxLevel}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onDebugSetUpgrade(def.id, lvl + 1);
+                      }}
+                      className="w-6 h-6 rounded-lg bg-[#6f8f76] hover:bg-[#5e7d65] disabled:opacity-40 text-xs font-bold text-[#fcfaf5] cursor-pointer disabled:cursor-default"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface PauseModalProps extends DebugModalCallbacks {
   onResume: () => void;
   onRestart: () => void;
   onTitle: () => void;
@@ -12,18 +175,19 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onResume,
   onRestart,
   onTitle,
+  ...debugProps
 }) => {
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[rgba(61,56,50,0.34)]">
-      <div className="w-full max-w-sm rounded-3xl bg-[#faf6ee] border border-[#dcd2c3] p-7 shadow-[0_20px_50px_rgba(48,40,32,0.2)] text-center">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[rgba(61,56,50,0.34)] overflow-y-auto">
+      <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-3xl bg-[#faf6ee] border border-[#dcd2c3] p-5 sm:p-6 shadow-[0_20px_50px_rgba(48,40,32,0.2)] text-center my-auto">
         <h2 className="font-display font-semibold text-2xl text-[#3d3832] mb-1">
           Naptime Paused
         </h2>
-        <p className="text-sm text-[#6b6156] mb-6">
+        <p className="text-sm text-[#6b6156] mb-5">
           Take a breath — baby is still sleeping peacefully.
         </p>
 
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2.5 max-w-xs mx-auto">
           <button
             type="button"
             onClick={(e) => {
@@ -55,15 +219,15 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             Back to Title
           </button>
         </div>
+
+        <DebugToolsPanel {...debugProps} />
       </div>
     </div>
   );
 };
 
-interface EndNapModalProps {
+interface EndNapModalProps extends DebugModalCallbacks {
   summary: EndRunSnapshot;
-  stars: number;
-  upgrades: UpgradeLevels;
   onBuyUpgrade: (id: UpgradeId) => void;
   onContinue: () => void;
   onTitle: () => void;
@@ -76,6 +240,7 @@ export const EndNapModal: React.FC<EndNapModalProps> = ({
   onBuyUpgrade,
   onContinue,
   onTitle,
+  ...debugProps
 }) => {
   const subtitle = summary.victory
     ? 'Every folded diaper made it to the kitchen bin without waking baby.'
@@ -149,14 +314,21 @@ export const EndNapModal: React.FC<EndNapModalProps> = ({
             {UPGRADE_CATALOG.map((def) => {
               const lvl = upgrades[def.id];
               const isMax = lvl >= def.maxLevel;
+              const lockReason = getUpgradeLockReason(def.id, upgrades);
+              const isLocked = lockReason !== null;
               const cost = getUpgradeCost(def, lvl);
-              const canAfford = !isMax && stars >= cost;
+              const canAfford = !isMax && !isLocked && stars >= cost;
               const pct = Math.round((lvl / def.maxLevel) * 100);
 
               return (
                 <div
                   key={def.id}
-                  className="flex items-center justify-between gap-2.5 rounded-2xl bg-[#f4efe5] border border-[#e0d7c7] px-3 py-2.5"
+                  data-upgrade-card={def.id}
+                  className={`flex items-center justify-between gap-2.5 rounded-2xl border px-3 py-2.5 ${
+                    isLocked
+                      ? 'bg-[#efeae0] border-[#dcd3c4] opacity-85'
+                      : 'bg-[#f4efe5] border-[#e0d7c7]'
+                  }`}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1.5">
@@ -167,8 +339,12 @@ export const EndNapModal: React.FC<EndNapModalProps> = ({
                         Lv {lvl}/{def.maxLevel}
                       </span>
                     </div>
-                    <div className="text-[11px] font-semibold text-[#5e7b65] mt-0.5">
-                      {def.shortTag}
+                    <div
+                      className={`text-[11px] font-semibold mt-0.5 ${
+                        isLocked ? 'text-[#a86246]' : 'text-[#5e7b65]'
+                      }`}
+                    >
+                      {isLocked ? lockReason : def.shortTag}
                     </div>
                     <p className="text-[11px] leading-snug text-[#6d6357] mt-0.5 line-clamp-2">
                       {def.description}
@@ -192,12 +368,14 @@ export const EndNapModal: React.FC<EndNapModalProps> = ({
                     className={`shrink-0 px-2.5 py-2 rounded-xl font-display font-semibold text-xs tabular-nums transition-colors ${
                       isMax
                         ? 'bg-[#e6dfd2] text-[#83796d] cursor-default'
-                        : canAfford
-                          ? 'bg-[#6f8f76] hover:bg-[#5e7d65] text-[#fcfaf5] cursor-pointer shadow-sm'
-                          : 'bg-[#e8e1d5] text-[#9b9083] cursor-not-allowed'
+                        : isLocked
+                          ? 'bg-[#e5ddd0] text-[#8f7b6d] cursor-not-allowed'
+                          : canAfford
+                            ? 'bg-[#6f8f76] hover:bg-[#5e7d65] text-[#fcfaf5] cursor-pointer shadow-sm'
+                            : 'bg-[#e8e1d5] text-[#9b9083] cursor-not-allowed'
                     }`}
                   >
-                    {isMax ? 'Maxed' : `★ ${cost}`}
+                    {isMax ? 'Maxed' : isLocked ? 'Locked' : `★ ${cost}`}
                   </button>
                 </div>
               );
@@ -232,7 +410,14 @@ export const EndNapModal: React.FC<EndNapModalProps> = ({
               : `Retry Nap #${summary.napLevel}`}
           </button>
         </div>
+
+        <DebugToolsPanel
+          {...debugProps}
+          upgrades={upgrades}
+          stars={stars}
+        />
       </div>
     </div>
   );
 };
+
