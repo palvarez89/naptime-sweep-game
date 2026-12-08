@@ -62,11 +62,17 @@ export interface SqueakyToyRig {
   bodyGroup: THREE.Group;
 }
 
-// Shared diaper geometries so all floor + carried diapers stay lightweight
+// Shared diaper geometries + cached MeshStandardMaterials for peak laptop GPU performance
 let cachedDiaperBodyGeo: THREE.ExtrudeGeometry | null = null;
 let cachedDiaperCuffGeo: THREE.ExtrudeGeometry | null = null;
+let cachedStdFabricMat: THREE.MeshStandardMaterial | null = null;
+let cachedStdCuffMat: THREE.MeshStandardMaterial | null = null;
+let cachedBlowFabricMat: THREE.MeshStandardMaterial | null = null;
+let cachedBlowCuffMat: THREE.MeshStandardMaterial | null = null;
+let cachedBlowBandMat: THREE.MeshStandardMaterial | null = null;
+const cachedTintMats: THREE.MeshStandardMaterial[] = [];
 
-function getDiaperGeometries() {
+function getDiaperResources() {
   if (!cachedDiaperBodyGeo) {
     // Soft rounded-squircle folded diaper cushion (round-ish, NOT spherical)
     const s = new THREE.Shape();
@@ -82,8 +88,8 @@ function getDiaperGeometries() {
       bevelEnabled: true,
       bevelThickness: 0.045,
       bevelSize: 0.042,
-      bevelSegments: 4,
-      curveSegments: 14,
+      bevelSegments: 3,
+      curveSegments: 10,
     });
     cachedDiaperBodyGeo.rotateX(-Math.PI / 2);
     cachedDiaperBodyGeo.translate(0, 0.045, 0);
@@ -104,14 +110,60 @@ function getDiaperGeometries() {
       bevelEnabled: true,
       bevelThickness: 0.02,
       bevelSize: 0.018,
-      bevelSegments: 3,
-      curveSegments: 10,
+      bevelSegments: 2,
+      curveSegments: 8,
     });
     cachedDiaperCuffGeo.rotateX(-Math.PI / 2);
     cachedDiaperCuffGeo.translate(0, 0.098, -0.025);
   }
 
-  return { bodyGeo: cachedDiaperBodyGeo, cuffGeo: cachedDiaperCuffGeo };
+  if (!cachedStdFabricMat) {
+    cachedStdFabricMat = new THREE.MeshStandardMaterial({
+      color: 0xfaf6ee,
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+    cachedStdCuffMat = new THREE.MeshStandardMaterial({
+      color: 0xf1ebe0,
+      roughness: 0.85,
+      metalness: 0.0,
+    });
+    cachedBlowFabricMat = new THREE.MeshStandardMaterial({
+      color: 0xf6ead6,
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+    cachedBlowCuffMat = new THREE.MeshStandardMaterial({
+      color: 0xead8be,
+      roughness: 0.85,
+      metalness: 0.0,
+    });
+    cachedBlowBandMat = new THREE.MeshStandardMaterial({
+      color: 0xc8744f,
+      roughness: 0.48,
+      metalness: 0.04,
+    });
+    for (const c of DIAPER_TINTS) {
+      cachedTintMats.push(
+        new THREE.MeshStandardMaterial({
+          color: c,
+          roughness: 0.48,
+          metalness: 0.04,
+        }),
+      );
+    }
+  }
+
+  return {
+    bodyGeo: cachedDiaperBodyGeo,
+    cuffGeo: cachedDiaperCuffGeo,
+    stdFabricMat: cachedStdFabricMat,
+    stdCuffMat: cachedStdCuffMat!,
+    blowFabricMat: cachedBlowFabricMat!,
+    blowCuffMat: cachedBlowCuffMat!,
+    blowBandMat: cachedBlowBandMat!,
+    tintMats: cachedTintMats,
+  };
 }
 
 export function createFoldedDiaperMesh(
@@ -121,29 +173,14 @@ export function createFoldedDiaperMesh(
   kind: DiaperKind = 'standard',
 ): THREE.Group {
   const group = new THREE.Group();
-  const { bodyGeo, cuffGeo } = getDiaperGeometries();
+  const res = getDiaperResources();
   const isBlowout = kind === 'blowout';
 
-  const fabricMat = new THREE.MeshStandardMaterial({
-    color: isBlowout ? 0xf6ead6 : 0xfaf6ee,
-    roughness: 0.9,
-    metalness: 0.0,
-  });
-
-  const cuffMat = new THREE.MeshStandardMaterial({
-    color: isBlowout ? 0xead8be : 0xf1ebe0,
-    roughness: 0.85,
-    metalness: 0.0,
-  });
-
-  const accentColor = isBlowout
-    ? 0xc8744f
-    : DIAPER_TINTS[tintIndex % DIAPER_TINTS.length];
-  const tabMat = new THREE.MeshStandardMaterial({
-    color: accentColor,
-    roughness: 0.48,
-    metalness: 0.04,
-  });
+  const fabricMat = isBlowout ? res.blowFabricMat : res.stdFabricMat;
+  const cuffMat = isBlowout ? res.blowCuffMat : res.stdCuffMat;
+  const tabMat = isBlowout
+    ? res.blowBandMat
+    : res.tintMats[tintIndex % res.tintMats.length];
 
   const visualGroup = new THREE.Group();
   if (isBlowout) {
@@ -151,24 +188,19 @@ export function createFoldedDiaperMesh(
   }
   group.add(visualGroup);
 
-  // 1. Pillowy rounded-squircle folded diaper body
-  const body = new THREE.Mesh(bodyGeo, fabricMat);
+  const body = new THREE.Mesh(res.bodyGeo, fabricMat);
   body.castShadow = true;
   body.receiveShadow = true;
   visualGroup.add(body);
 
-  // 2. Top folded cuff flap
-  const cuff = new THREE.Mesh(cuffGeo, cuffMat);
-  cuff.castShadow = true;
+  const cuff = new THREE.Mesh(res.cuffGeo, cuffMat);
   visualGroup.add(cuff);
 
-  // 3. Soft pastel waistband stripe across cuff
   const stripeGeo = new THREE.BoxGeometry(0.21, 0.018, 0.036);
   const stripe = new THREE.Mesh(stripeGeo, tabMat);
   stripe.position.set(0, 0.142, -0.052);
   visualGroup.add(stripe);
 
-  // 4 & 5. Side Velcro fastener tabs
   const tabGeo = new THREE.BoxGeometry(0.065, 0.026, 0.048);
   const leftTab = new THREE.Mesh(tabGeo, tabMat);
   leftTab.position.set(-0.15, 0.095, 0.01);
@@ -182,7 +214,6 @@ export function createFoldedDiaperMesh(
   rightTab.rotation.y = -0.15;
   visualGroup.add(rightTab);
 
-  // 6. Blowout double-wrap ribbon so 2-slot bundles read instantly
   if (isBlowout) {
     const crossBand = new THREE.Mesh(
       new THREE.BoxGeometry(0.045, 0.022, 0.25),
@@ -278,7 +309,7 @@ export function createSqueakyToyMesh(
   const toyColor = variant % 2 === 0 ? 0xf2cd6d : 0xe59c89;
   const matteMat = new THREE.MeshStandardMaterial({
     color: toyColor,
-    roughness: 0.68,
+    roughness: 0.52,
     metalness: 0.02,
   });
   const beakMat = new THREE.MeshStandardMaterial({
@@ -291,7 +322,6 @@ export function createSqueakyToyMesh(
     roughness: 0.16,
   });
 
-  // 1. Plump ducky body
   const torso = new THREE.Mesh(
     new THREE.SphereGeometry(0.135, 14, 12),
     matteMat,
@@ -301,19 +331,16 @@ export function createSqueakyToyMesh(
   torso.castShadow = true;
   bodyGroup.add(torso);
 
-  // 2. Round ducky head
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 12), matteMat);
   head.position.set(0, 0.24, 0.075);
   head.castShadow = true;
   bodyGroup.add(head);
 
-  // 3. Cute orange bill
   const bill = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.09, 10), beakMat);
   bill.rotation.x = Math.PI / 2;
   bill.position.set(0, 0.23, 0.18);
   bodyGroup.add(bill);
 
-  // 4 & 5. Glossy eyes
   const eyeGeo = new THREE.SphereGeometry(0.016, 8, 8);
   const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
   eyeL.position.set(-0.048, 0.265, 0.148);
@@ -370,7 +397,6 @@ export function createRollingCart(shadowTex: THREE.Texture): RollingCartRig {
     metalness: 0.15,
   });
 
-  // 4 Wheels
   const wheels: THREE.Mesh[] = [];
   const wheelGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.045, 14);
   wheelGeo.rotateZ(Math.PI / 2);
@@ -388,7 +414,6 @@ export function createRollingCart(shadowTex: THREE.Texture): RollingCartRig {
     wheels.push(w);
   }
 
-  // Timber base tray + side rails
   const basePlate = new THREE.Mesh(
     new THREE.BoxGeometry(0.66, 0.055, 0.62),
     woodMat,
@@ -397,7 +422,6 @@ export function createRollingCart(shadowTex: THREE.Texture): RollingCartRig {
   basePlate.castShadow = true;
   group.add(basePlate);
 
-  // Canvas basket bin
   const basket = new THREE.Mesh(
     new THREE.BoxGeometry(0.58, 0.4, 0.54),
     canvasMat,
@@ -406,7 +430,6 @@ export function createRollingCart(shadowTex: THREE.Texture): RollingCartRig {
   basket.castShadow = true;
   group.add(basket);
 
-  // Top wood rim
   const topRim = new THREE.Mesh(
     new THREE.BoxGeometry(0.64, 0.05, 0.6),
     woodMat,
@@ -414,7 +437,6 @@ export function createRollingCart(shadowTex: THREE.Texture): RollingCartRig {
   topRim.position.set(0, 0.56, 0);
   group.add(topRim);
 
-  // Push handle bars rising at back (-Z)
   const postGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.34, 8);
   const postL = new THREE.Mesh(postGeo, woodMat);
   postL.position.set(-0.26, 0.72, -0.26);
@@ -428,7 +450,6 @@ export function createRollingCart(shadowTex: THREE.Texture): RollingCartRig {
   gripBar.position.set(0, 0.88, -0.26);
   group.add(postL, postR, gripBar);
 
-  // Up to 12 visible stacked diapers inside cart basket
   const fillMeshes: THREE.Group[] = [];
   for (let i = 0; i < 12; i++) {
     const col = i % 2 === 0 ? -0.12 : 0.12;
@@ -483,7 +504,6 @@ export function createDadModel(shadowTex: THREE.Texture): DadRig {
     roughness: 0.35,
   });
 
-  // Contact shadow
   const shadow = new THREE.Mesh(
     new THREE.PlaneGeometry(0.95, 0.95),
     new THREE.MeshBasicMaterial({
@@ -497,7 +517,6 @@ export function createDadModel(shadowTex: THREE.Texture): DadRig {
   shadow.position.y = 0.015;
   group.add(shadow);
 
-  // Legs + Slippers
   const legGeo = new THREE.CylinderGeometry(0.095, 0.085, 0.42, 12);
   const slipperGeo = new THREE.BoxGeometry(0.14, 0.08, 0.22);
 
@@ -517,7 +536,6 @@ export function createDadModel(shadowTex: THREE.Texture): DadRig {
   rightLeg.add(rightSlipper);
   bodyGroup.add(rightLeg);
 
-  // Torso (cardigan sweater)
   const torso = new THREE.Mesh(
     new THREE.CylinderGeometry(0.22, 0.25, 0.56, 16),
     sweaterMat,
@@ -526,7 +544,6 @@ export function createDadModel(shadowTex: THREE.Texture): DadRig {
   torso.castShadow = true;
   bodyGroup.add(torso);
 
-  // Collar / Tee neckline
   const collar = new THREE.Mesh(
     new THREE.TorusGeometry(0.13, 0.03, 8, 16),
     shirtCollarMat,
@@ -535,7 +552,6 @@ export function createDadModel(shadowTex: THREE.Texture): DadRig {
   collar.position.set(0, 1.0, 0.02);
   bodyGroup.add(collar);
 
-  // Head group
   const head = new THREE.Group();
   head.position.set(0, 1.18, 0);
   bodyGroup.add(head);
@@ -547,7 +563,6 @@ export function createDadModel(shadowTex: THREE.Texture): DadRig {
   headMesh.castShadow = true;
   head.add(headMesh);
 
-  // Soft messy dad hair cap + top tuft
   const hairCap = new THREE.Mesh(
     new THREE.SphereGeometry(0.198, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
     hairMat,
@@ -564,7 +579,6 @@ export function createDadModel(shadowTex: THREE.Texture): DadRig {
   tuft.rotation.z = -0.35;
   head.add(tuft);
 
-  // Gentle eyes
   const eyeGeo = new THREE.SphereGeometry(0.022, 8, 8);
   const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
   leftEye.position.set(-0.068, 0.02, 0.172);
@@ -573,7 +587,6 @@ export function createDadModel(shadowTex: THREE.Texture): DadRig {
   rightEye.position.set(0.068, 0.02, 0.172);
   head.add(rightEye);
 
-  // Arms
   const armGeo = new THREE.CylinderGeometry(0.065, 0.058, 0.42, 10);
   const handGeo = new THREE.SphereGeometry(0.058, 10, 10);
 
@@ -597,7 +610,6 @@ export function createDadModel(shadowTex: THREE.Texture): DadRig {
   rightArm.add(rArmMesh, rHand);
   bodyGroup.add(rightArm);
 
-  // Carried Diaper Stack in front of chest (up to 8 slots)
   const carryStackGroup = new THREE.Group();
   carryStackGroup.position.set(0, 0.6, 0.34);
   bodyGroup.add(carryStackGroup);
@@ -612,7 +624,6 @@ export function createDadModel(shadowTex: THREE.Texture): DadRig {
     carriedDiapers.push(d);
   }
 
-  // Carried Mini-Bin visual
   const carriedMiniBinObj = createMiniBinVisualOnly(shadowTex);
   carriedMiniBinObj.group.position.set(0, 0.48, 0.38);
   carriedMiniBinObj.group.scale.setScalar(0.86);
@@ -947,7 +958,6 @@ function createMiniBinVisualOnly(shadowTex: THREE.Texture): {
   handle.rotation.z = 0.22;
   group.add(handle);
 
-  // Up to 9 visual diaper slots peeking out inside the bin
   const fillMeshes: THREE.Group[] = [];
   const offsets = [
     [-0.07, 0.35, -0.05],
@@ -1068,7 +1078,7 @@ export function buildApartmentEnvironment(
   const livingRug = new THREE.Mesh(
     new THREE.PlaneGeometry(2.8, 2.2),
     new THREE.MeshStandardMaterial({
-      color: 0xeae2d2,
+      map: textures.livingRugColor,
       roughness: 0.94,
     }),
   );
@@ -1161,7 +1171,20 @@ export function buildApartmentEnvironment(
   sofaArmL.position.set(-0.58, 0.44, -4.25);
   const sofaArmR = sofaArmL.clone();
   sofaArmR.position.set(1.38, 0.44, -4.25);
-  scene.add(sofaBase, sofaBack, sofaArmL, sofaArmR);
+  // Subtle lightweight accent cushions on sofa
+  const cushionL = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.24, 0.08),
+    new THREE.MeshStandardMaterial({ color: 0xd0927e, roughness: 0.88 }),
+  );
+  cushionL.position.set(-0.28, 0.52, -4.38);
+  cushionL.rotation.set(-0.2, 0.35, 0.12);
+  const cushionR = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.24, 0.08),
+    new THREE.MeshStandardMaterial({ color: 0x86a38d, roughness: 0.88 }),
+  );
+  cushionR.position.set(1.08, 0.52, -4.38);
+  cushionR.rotation.set(-0.2, -0.35, -0.12);
+  scene.add(sofaBase, sofaBack, sofaArmL, sofaArmR, cushionL, cushionR);
 
   const ottoman = new THREE.Mesh(
     new THREE.CylinderGeometry(0.42, 0.4, 0.34, 18),
@@ -1195,7 +1218,12 @@ export function buildApartmentEnvironment(
     counterTopMat,
   );
   kCounterTop.position.set(5.12, 0.91, -4.38);
-  scene.add(kCounter, kCounterTop);
+  const sinkBasin = new THREE.Mesh(
+    new THREE.BoxGeometry(0.7, 0.02, 0.48),
+    new THREE.MeshStandardMaterial({ color: 0x9aa2a5, roughness: 0.35, metalness: 0.75 }),
+  );
+  sinkBasin.position.set(5.4, 0.948, -4.36);
+  scene.add(kCounter, kCounterTop, sinkBasin);
 
   const kIsland = new THREE.Mesh(
     new THREE.BoxGeometry(1.4, 0.85, 1.3),

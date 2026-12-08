@@ -7,6 +7,7 @@ import {
   calculateHazardNoiseBurst,
   calculateKickNoiseBurst,
   calculateNoiseRate,
+  calculateThrowNoiseBurst,
   canKickDiaper,
   canPickupDiaper,
   checkCreakingPlankTrigger,
@@ -222,7 +223,7 @@ export class NaptimeSceneController {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.86;
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2),
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5),
     );
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -302,8 +303,8 @@ export class NaptimeSceneController {
     const keyLight = new THREE.DirectionalLight(0xffe9cc, 1.05);
     keyLight.position.set(7.5, 13.5, 8.5);
     keyLight.castShadow = !this.isSoftwareGl;
-    keyLight.shadow.mapSize.width = 1024;
-    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.mapSize.width = this.isSoftwareGl ? 512 : 1024;
+    keyLight.shadow.mapSize.height = this.isSoftwareGl ? 512 : 1024;
     keyLight.shadow.camera.near = 2;
     keyLight.shadow.camera.far = 35;
     keyLight.shadow.camera.left = -10;
@@ -561,7 +562,11 @@ export class NaptimeSceneController {
       this.justPressed.add('KeyE');
       return;
     }
-    if (!this.carryingMiniBin && this.carriedKinds.length > 0) {
+    if (
+      this.upgrades.throw > 0 &&
+      !this.carryingMiniBin &&
+      this.carriedKinds.length > 0
+    ) {
       this.throwCarriedDiaper();
       return;
     }
@@ -578,6 +583,7 @@ export class NaptimeSceneController {
     if (
       this.screen !== 'playing' ||
       this.pendingEndResult ||
+      this.upgrades.throw <= 0 ||
       this.carryingMiniBin ||
       this.pushingCart ||
       this.carriedKinds.length === 0
@@ -601,11 +607,7 @@ export class NaptimeSceneController {
     });
     this.floorDiapers.push(thrown);
 
-    const throwNoise =
-      calculateKickNoiseBurst(thrown, {
-        ...this.upgrades,
-        kick: Math.max(1, this.upgrades.kick),
-      }) * 0.55;
+    const throwNoise = calculateThrowNoiseBurst(thrown, this.upgrades);
     this.wakeMeter = Math.min(100, this.wakeMeter + throwNoise);
     this.dadSquash = 0.24;
     this.trauma = Math.min(1, this.trauma + 0.1);
@@ -1012,8 +1014,9 @@ export class NaptimeSceneController {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2),
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5),
     );
+    this.renderer.render(this.scene, this.camera);
   }
 
   private scheduleNextFrame(): void {
@@ -1471,10 +1474,11 @@ export class NaptimeSceneController {
       }
     }
 
-    // Space fallback: if carrying diapers and nothing nearby was kicked, throw top diaper!
+    // Space fallback: if Diaper Toss is unlocked, carrying diapers, and nothing nearby was kicked, throw top diaper!
     if (
       spaceKickPressed &&
       !kickedAnyThisFrame &&
+      this.upgrades.throw > 0 &&
       !this.carryingMiniBin &&
       !this.pushingCart &&
       this.carriedKinds.length > 0
@@ -1920,6 +1924,7 @@ export class NaptimeSceneController {
       nearKitchenBin,
       kickUnlocked: this.upgrades.kick > 0,
       curvedKickUnlocked: this.upgrades.curvedKick > 0,
+      throwUnlocked: this.upgrades.throw > 0,
       isTiptoeing,
       blowoutInNap: this.blowoutInNap,
       creakPlankCount: this.creakingPlanks.length,

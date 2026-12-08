@@ -64,6 +64,16 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     costMultiplier: 1.8,
   },
   {
+    id: 'throw',
+    name: 'Diaper Toss',
+    shortTag: 'Throw + Range',
+    description:
+      'Unlock throwing carried diapers (F / Space / Action). Higher levels lob farther & faster.',
+    maxLevel: 6,
+    baseCost: 45,
+    costMultiplier: 1.65,
+  },
+  {
     id: 'miniBin',
     name: 'Bathroom Mini-Bin',
     shortTag: 'Holds 5–9',
@@ -119,6 +129,7 @@ export function createInitialUpgrades(): UpgradeLevels {
     speed: 0,
     kick: 0,
     curvedKick: 0,
+    throw: 0,
     miniBin: 0,
     rollingCart: 0,
     pacifier: 0,
@@ -161,6 +172,22 @@ export function getKickSpeed(upgrades: UpgradeLevels): number {
 export function getCurvedKickStrength(upgrades: UpgradeLevels): number {
   if (upgrades.curvedKick <= 0) return 0;
   return 1.35 + (upgrades.curvedKick - 1) * 0.65;
+}
+
+export function getThrowStats(upgrades: UpgradeLevels): {
+  unlocked: boolean;
+  speed: number;
+  vy: number;
+} {
+  const lvl = upgrades.throw;
+  if (lvl <= 0) {
+    return { unlocked: false, speed: 0, vy: 0 };
+  }
+  return {
+    unlocked: true,
+    speed: 5.5 + (lvl - 1) * 1.45, // 5.5 -> 12.75
+    vy: 2.3 + (lvl - 1) * 0.42, // 2.3 -> 4.4 higher arc & farther carry
+  };
 }
 
 export function hasMiniBinUpgrade(upgrades: UpgradeLevels): boolean {
@@ -607,6 +634,17 @@ export function calculateKickNoiseBurst(
   const rugFactor = getNoiseMultiplier(upgrades);
   const kickMuffle = 1 - (upgrades.kick - 1) * 0.11;
   return 7.2 * proximity * rugFactor * Math.max(0.42, kickMuffle);
+}
+
+export function calculateThrowNoiseBurst(
+  diaperPos: Vec2,
+  upgrades: UpgradeLevels,
+): number {
+  const cribDist = distanceBetween(diaperPos, CRIB_POS);
+  const proximity = 1 / (1 + Math.max(0, cribDist - 1.4) * 0.4);
+  const rugFactor = getNoiseMultiplier(upgrades);
+  const throwMuffle = 1 - Math.max(0, upgrades.throw - 1) * 0.09;
+  return 4.0 * proximity * rugFactor * Math.max(0.48, throwMuffle);
 }
 
 export function calculateHazardNoiseBurst(
@@ -1170,8 +1208,14 @@ export function createThrownDiaper(params: {
   const len = Math.hypot(dirX, dirZ) || 1;
   const nx = dirX / len;
   const nz = dirZ / len;
+  const throwStats = getThrowStats(upgrades);
+  const baseThrowSpeed = throwStats.unlocked ? throwStats.speed : 5.5;
   const throwSpeed =
-    (5.8 + upgrades.speed * 0.25) * (kind === 'blowout' ? 0.88 : 1.0);
+    (baseThrowSpeed + upgrades.speed * 0.18) *
+    (kind === 'blowout' ? 0.88 : 1.0);
+  const throwVy =
+    (throwStats.unlocked ? throwStats.vy : 2.3) *
+    (kind === 'blowout' ? 0.92 : 1.0);
 
   const spawnPos = resolveCircleAgainstAABBs(
     dadPos.x + nx * 0.44,
@@ -1187,7 +1231,7 @@ export function createThrownDiaper(params: {
     y: 0.62,
     z: spawnPos.z,
     vx: nx * throwSpeed,
-    vy: 2.35,
+    vy: throwVy,
     vz: nz * throwSpeed,
     rotationY: Math.atan2(nx, nz),
     tiltX: 0.12,

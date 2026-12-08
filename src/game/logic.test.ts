@@ -22,6 +22,7 @@ import {
   getDiaperReward,
   getMoveSpeed,
   getRollingCartCapacity,
+  getThrowStats,
   getTotalMaxUpgradeCost,
   getUpgradeLockReason,
   hasMiniBinUpgrade,
@@ -79,6 +80,7 @@ test('initial upgrades start with carry 1, no kick, no mini-bin, no cart, and sm
   assert.equal(hasMiniBinUpgrade(upgrades), false);
   assert.equal(hasRollingCartUpgrade(upgrades), false);
   assert.equal(upgrades.kick, 0);
+  assert.equal(upgrades.throw, 0);
   assert.equal(upgrades.pacifier, 0);
   assert.equal(getDiaperCountForNap(1), 4);
   assert.equal(getBlowoutCountForNap(3), 0);
@@ -460,9 +462,14 @@ test('guided kick upgrade is locked until Soft Footwork kick upgrade is unlocked
   assert.equal(allowedCurved.newUpgrades.curvedKick, 1);
 });
 
-test('throwing a diaper preserves weight and kind and launches forward with cooldown', () => {
+test('throwing a diaper is locked at Lv 0 and travels farther as Diaper Toss upgrades', () => {
   const upgrades = createInitialUpgrades();
-  const thrown = createThrownDiaper({
+  assert.equal(getThrowStats(upgrades).unlocked, false);
+
+  upgrades.throw = 1;
+  const lv1Stats = getThrowStats(upgrades);
+  assert.equal(lv1Stats.unlocked, true);
+  const thrownLv1 = createThrownDiaper({
     id: 99,
     kind: 'blowout',
     dadPos: DAD_SPAWN_POS,
@@ -470,13 +477,33 @@ test('throwing a diaper preserves weight and kind and launches forward with cool
     dirZ: 0,
     upgrades,
   });
-  assert.equal(thrown.kind, 'blowout');
-  assert.equal(thrown.weight, 2);
-  assert.ok(thrown.vx > 4.5);
-  assert.ok(thrown.vy > 1.5);
-  assert.ok(thrown.kickCooldown > 0.3);
+  assert.equal(thrownLv1.kind, 'blowout');
+  assert.equal(thrownLv1.weight, 2);
+  assert.ok(thrownLv1.vx > 4.5);
+  assert.ok(thrownLv1.vy > 1.5);
+  assert.ok(thrownLv1.kickCooldown > 0.3);
   assert.equal(
-    canPickupDiaper(DAD_SPAWN_POS, thrown, 0, 4, false, false),
+    canPickupDiaper(DAD_SPAWN_POS, thrownLv1, 0, 4, false, false),
     false,
   );
+
+  const upgradesLv5 = { ...upgrades, throw: 5 };
+  const thrownLv5 = createThrownDiaper({
+    id: 100,
+    kind: 'standard',
+    dadPos: DAD_SPAWN_POS,
+    dirX: 1,
+    dirZ: 0,
+    upgrades: upgradesLv5,
+  });
+  const stdLv1 = createThrownDiaper({
+    id: 101,
+    kind: 'standard',
+    dadPos: DAD_SPAWN_POS,
+    dirX: 1,
+    dirZ: 0,
+    upgrades,
+  });
+  assert.ok(thrownLv5.vx > stdLv1.vx + 4);
+  assert.ok(thrownLv5.vy > stdLv1.vy + 1.2);
 });

@@ -5,6 +5,7 @@ export type UpgradeId =
   | 'speed'
   | 'kick'
   | 'curvedKick'
+  | 'throw'
   | 'miniBin'
   | 'rollingCart'
   | 'pacifier'
@@ -115,6 +116,7 @@ export interface HudSnapshot {
   nearKitchenBin: boolean;
   kickUnlocked: boolean;
   curvedKickUnlocked: boolean;
+  throwUnlocked: boolean;
   isTiptoeing: boolean;
   blowoutInNap: number;
   creakPlankCount: number;

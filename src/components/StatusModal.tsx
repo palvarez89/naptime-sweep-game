@@ -250,7 +250,7 @@ export const EndNapModal: React.FC<EndNapModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[rgba(61,56,50,0.36)] overflow-y-auto">
-      <div className="w-full max-w-4xl rounded-3xl bg-[#faf6ee] border border-[#dcd2c3] p-5 sm:p-6 shadow-[0_22px_56px_rgba(48,40,32,0.22)] my-auto">
+      <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[#faf6ee] border border-[#dcd2c3] p-5 sm:p-6 shadow-[0_22px_56px_rgba(48,40,32,0.22)] my-auto">
         {/* Outcome Header */}
         <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div>
@@ -299,7 +299,7 @@ export const EndNapModal: React.FC<EndNapModalProps> = ({
           </div>
         </div>
 
-        {/* Dad Upgrade Workshop (9 upgrades, Nap #25+ scale) */}
+        {/* Dad Upgrade Workshop (10 upgrades, Nap #25+ scale) */}
         <div className="mb-4">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
             <h3 className="font-display font-semibold text-base text-[#3d3832]">

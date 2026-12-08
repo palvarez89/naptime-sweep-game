@@ -42,6 +42,7 @@ const INITIAL_HUD: HudSnapshot = {
   binnedThisNap: 0,
   nearMiniBin: false,
   nearKitchenBin: false,
+  throwUnlocked: false,
   kickUnlocked: false,
   curvedKickUnlocked: false,
   isTiptoeing: false,

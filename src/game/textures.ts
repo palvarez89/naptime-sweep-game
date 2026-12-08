@@ -6,6 +6,7 @@ export interface ProceduralTextureSet {
   bathTileColor: THREE.CanvasTexture;
   kitchenTileColor: THREE.CanvasTexture;
   rugColor: THREE.CanvasTexture;
+  livingRugColor: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
   dispose: () => void;
 }
@@ -13,7 +14,7 @@ export interface ProceduralTextureSet {
 export function createProceduralTextures(
   maxAnisotropy: number,
 ): ProceduralTextureSet {
-  // 1. Warm Honey-Birch Wood Planks (Living/Hallway + Nursery)
+  // 1. Warm Honey-Birch Wood Planks (seamless horizontal wrap, lightweight)
   const woodCanvas = document.createElement('canvas');
   woodCanvas.width = 512;
   woodCanvas.height = 512;
@@ -31,13 +32,24 @@ export function createProceduralTextures(
   const plankHeight = 64;
   for (let row = 0; row < 8; row++) {
     const y = row * plankHeight;
-    const toneShift = ((row * 37) % 14) - 7;
-    wctx.fillStyle = `rgb(${205 + toneShift}, ${178 + toneShift}, ${142 + toneShift})`;
-    wctx.fillRect(0, y + 2, 512, plankHeight - 3);
+    const joint1 = ((row * 173 + 72) % 180) + 48;
+    const joint2 = joint1 + 190 + ((row * 67) % 90);
+    const wrapTone = ((row * 37) % 12) - 6;
+    const midTone = (((row + 3) * 29) % 12) - 6;
 
-    // Subtle soft wood grain lines
-    wctx.strokeStyle = 'rgba(138, 108, 76, 0.18)';
-    wctx.lineWidth = 1.5;
+    const segments = [
+      { x: 0, w: joint1, tone: wrapTone },
+      { x: joint1, w: joint2 - joint1, tone: midTone },
+      { x: joint2, w: 512 - joint2, tone: wrapTone },
+    ];
+
+    for (const seg of segments) {
+      wctx.fillStyle = `rgb(${205 + seg.tone}, ${178 + seg.tone}, ${142 + seg.tone})`;
+      wctx.fillRect(seg.x, y + 2, seg.w, plankHeight - 3);
+    }
+
+    wctx.strokeStyle = 'rgba(138, 108, 76, 0.16)';
+    wctx.lineWidth = 1.4;
     for (let g = 0; g < 6; g++) {
       const gy = y + 8 + g * 9;
       wctx.beginPath();
@@ -46,15 +58,15 @@ export function createProceduralTextures(
       wctx.stroke();
     }
 
-    // Plank seam
     wctx.fillStyle = 'rgba(128, 98, 68, 0.34)';
     wctx.fillRect(0, y, 512, 2);
     wbctx.fillStyle = '#686868';
     wbctx.fillRect(0, y, 512, 2);
 
-    const jointX = ((row * 193 + 90) % 400) + 40;
-    wctx.fillRect(jointX, y, 2, plankHeight);
-    wbctx.fillRect(jointX, y, 2, plankHeight);
+    for (const jx of [joint1, joint2]) {
+      wctx.fillRect(jx, y, 2, plankHeight);
+      wbctx.fillRect(jx, y, 2, plankHeight);
+    }
   }
 
   const woodColor = new THREE.CanvasTexture(woodCanvas);
@@ -123,28 +135,33 @@ export function createProceduralTextures(
   kitchenTileColor.repeat.set(3, 4);
   kitchenTileColor.anisotropy = maxAnisotropy;
 
-  // 4. Woven Soft Eucalyptus Nursery Rug
-  const rugCanvas = document.createElement('canvas');
-  rugCanvas.width = 256;
-  rugCanvas.height = 256;
-  const rctx = rugCanvas.getContext('2d')!;
-  rctx.fillStyle = '#a8bea9';
-  rctx.fillRect(0, 0, 256, 256);
-  rctx.strokeStyle = 'rgba(130, 156, 132, 0.38)';
-  rctx.lineWidth = 2;
-  for (let i = 0; i < 256; i += 8) {
-    rctx.beginPath();
-    rctx.moveTo(0, i);
-    rctx.lineTo(256, i);
-    rctx.stroke();
-  }
-  rctx.strokeStyle = '#e7ece2';
-  rctx.lineWidth = 12;
-  rctx.strokeRect(14, 14, 228, 228);
+  // 4. Woven Soft Eucalyptus Nursery Rug & Warm Cream Living Rug
+  const createRug = (bg: string, stripe: string, border: string) => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = stripe;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 256; i += 8) {
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(256, i);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 12;
+    ctx.strokeRect(14, 14, 228, 228);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAnisotropy;
+    return tex;
+  };
 
-  const rugColor = new THREE.CanvasTexture(rugCanvas);
-  rugColor.colorSpace = THREE.SRGBColorSpace;
-  rugColor.anisotropy = maxAnisotropy;
+  const rugColor = createRug('#a8bea9', 'rgba(130, 156, 132, 0.35)', '#e7ece2');
+  const livingRugColor = createRug('#e8dfd0', 'rgba(202, 190, 172, 0.32)', '#d5c9b5');
 
   // 5. Soft Radial Contact Shadow
   const shadowCanvas = document.createElement('canvas');
@@ -152,8 +169,8 @@ export function createProceduralTextures(
   shadowCanvas.height = 128;
   const sctx = shadowCanvas.getContext('2d')!;
   const grad = sctx.createRadialGradient(64, 64, 10, 64, 64, 60);
-  grad.addColorStop(0, 'rgba(48, 38, 28, 0.56)');
-  grad.addColorStop(0.55, 'rgba(48, 38, 28, 0.24)');
+  grad.addColorStop(0, 'rgba(48, 38, 28, 0.54)');
+  grad.addColorStop(0.55, 'rgba(48, 38, 28, 0.22)');
   grad.addColorStop(1, 'rgba(48, 38, 28, 0)');
   sctx.fillStyle = grad;
   sctx.fillRect(0, 0, 128, 128);
@@ -167,6 +184,7 @@ export function createProceduralTextures(
     bathTileColor,
     kitchenTileColor,
     rugColor,
+    livingRugColor,
     contactShadow,
     dispose: () => {
       woodColor.dispose();
@@ -174,6 +192,7 @@ export function createProceduralTextures(
       bathTileColor.dispose();
       kitchenTileColor.dispose();
       rugColor.dispose();
+      livingRugColor.dispose();
       contactShadow.dispose();
     },
   };

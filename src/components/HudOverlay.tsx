@@ -151,9 +151,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   } else if (hushActive) {
     contextHint = `Pacifier Hush Active (${hud.hushRemaining.toFixed(1)}s)`;
   } else if (hud.carriedDiapers >= hud.carryCapacity) {
-    contextHint = hud.kickUnlocked
-      ? 'Arms full — Take to Bin (or walk / Space to kick!)'
-      : 'Arms full — Take to Kitchen Bin';
+    if (hud.throwUnlocked && hud.kickUnlocked) {
+      contextHint = 'Arms full — Take to Bin (F Throw or Space Kick)';
+    } else if (hud.throwUnlocked) {
+      contextHint = 'Arms full — Take to Bin (or Space / F to Throw)';
+    } else if (hud.kickUnlocked) {
+      contextHint = 'Arms full — Take to Bin (or walk / Space to kick!)';
+    } else {
+      contextHint = 'Arms full — Take to Kitchen Bin';
+    }
   } else if (hud.isTiptoeing) {
     contextHint = 'Tiptoeing silently (safe over creaking boards)';
   }
@@ -179,7 +185,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     actionLabel = 'Grab Bin';
     actionEnabled = true;
     actionColorClass = 'bg-[#5e7b91] active:bg-[#4c677b] text-[#fcfaf5] border-[#4b6478]';
-  } else if (hud.carriedDiapers > 0 && !hud.carryingMiniBin) {
+  } else if (hud.throwUnlocked && hud.carriedDiapers > 0 && !hud.carryingMiniBin) {
     actionLabel = 'Throw';
     actionEnabled = true;
     actionColorClass = 'bg-[#c87d55] active:bg-[#ad6742] text-[#fcfaf5] border-[#9e5b38]';
@@ -512,7 +518,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           ) : (
             <div className="px-3.5 py-1 rounded-full bg-[rgba(250,246,238,0.78)] text-[11px] font-medium text-[#6f665b] text-center">
               Kitchen Bin (Right) · Shift / Gentle Stick to Tiptoe
-              {hud.carriedDiapers > 0 && !hud.carryingMiniBin
+              {hud.throwUnlocked && hud.carriedDiapers > 0 && !hud.carryingMiniBin
                 ? hud.kickUnlocked
                   ? ' · F Throw · Space Kick'
                   : ' · Space / F Throw'
