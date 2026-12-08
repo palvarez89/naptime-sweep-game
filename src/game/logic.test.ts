@@ -35,6 +35,7 @@ import {
   stepDiaperPhysics,
   tryDepositToKitchenBin,
   tryDepositToMiniBin,
+  tryDepositToRollingCart,
   tryDropMiniBin,
   tryPickupWholeMiniBin,
   tryTogglePushRollingCart,
@@ -495,6 +496,7 @@ test('throwing a diaper is locked at Lv 0 and travels farther as Diaper Toss upg
     dirX: 1,
     dirZ: 0,
     upgrades: upgradesLv5,
+    rng: () => 0.5,
   });
   const stdLv1 = createThrownDiaper({
     id: 101,
@@ -503,7 +505,92 @@ test('throwing a diaper is locked at Lv 0 and travels farther as Diaper Toss upg
     dirX: 1,
     dirZ: 0,
     upgrades,
+    rng: () => 0.5,
   });
   assert.ok(thrownLv5.vx > stdLv1.vx + 4);
   assert.ok(thrownLv5.vy > stdLv1.vy + 1.2);
+});
+
+test('repeated throws from the same spot scatter rather than landing identically', () => {
+  const upgrades = createInitialUpgrades();
+  upgrades.throw = 3;
+
+  const landings: { x: number; z: number }[] = [];
+  for (let i = 0; i < 8; i++) {
+    const diaper = createThrownDiaper({
+      id: 200 + i,
+      kind: 'standard',
+      dadPos: { x: 0, z: 0 },
+      dirX: 1,
+      dirZ: 0,
+      upgrades,
+    });
+    for (let step = 0; step < 60; step++) {
+      stepDiaperPhysics(diaper, 0.03, []);
+    }
+    landings.push({
+      x: Math.round(diaper.x * 100) / 100,
+      z: Math.round(diaper.z * 100) / 100,
+    });
+  }
+
+  const uniqueSpots = new Set(landings.map((p) => `${p.x},${p.z}`));
+  assert.ok(
+    uniqueSpots.size >= 5,
+    `expected throws from same spot to scatter across distinct spots, got ${uniqueSpots.size}`,
+  );
+  const xs = landings.map((p) => p.x);
+  const zs = landings.map((p) => p.z);
+  assert.ok(Math.max(...xs) - Math.min(...xs) > 0.25);
+  assert.ok(Math.max(...zs) - Math.min(...zs) > 0.2);
+});
+
+test('both mini-bin and rolling cart require Dad to drop/park before picking up and loading nappies', () => {
+  const diaper = makeDiaper({ x: -2.0, z: 1.0 });
+  const dadAtDiaper = { x: -2.0, z: 1.0 };
+
+  // Cannot pick up floor nappies while carrying mini-bin or pushing cart
+  assert.equal(canPickupDiaper(dadAtDiaper, diaper, 0, 3, true, false), false);
+  assert.equal(canPickupDiaper(dadAtDiaper, diaper, 0, 3, false, true), false);
+
+  // Cannot deposit into cart while actively pushing it or into mini-bin while carrying it
+  assert.equal(
+    tryDepositToRollingCart({
+      pos: dadAtDiaper,
+      cartPos: dadAtDiaper,
+      rollingCartPurchased: true,
+      pushingCart: true,
+      carriedDiapers: 2,
+      rollingCartStored: 0,
+      rollingCartCapacity: 8,
+    }).storedNow,
+    0,
+  );
+  assert.equal(
+    tryDepositToMiniBin({
+      pos: dadAtDiaper,
+      miniBinPos: dadAtDiaper,
+      miniBinPurchased: true,
+      carryingMiniBin: true,
+      carriedDiapers: 2,
+      miniBinStored: 0,
+      miniBinCapacity: 5,
+    }).storedNow,
+    0,
+  );
+
+  // Once dropped/parked, Dad can pick up nappies and carry them into the container
+  assert.equal(canPickupDiaper(dadAtDiaper, diaper, 0, 3, false, false), true);
+  assert.equal(
+    tryDepositToRollingCart({
+      pos: dadAtDiaper,
+      cartPos: dadAtDiaper,
+      rollingCartPurchased: true,
+      pushingCart: false,
+      carriedDiapers: 2,
+      rollingCartStored: 0,
+      rollingCartCapacity: 8,
+    }).storedNow,
+    2,
+  );
 });

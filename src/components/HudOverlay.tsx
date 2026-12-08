@@ -141,13 +141,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   if (hud.blockedBlowoutHint) {
     contextHint = 'Heavy blowout diaper needs 2 free arm slots!';
   } else if (hud.pushingCart) {
-    contextHint = `Pushing Cart (${hud.rollingCartStored}/${hud.rollingCartCapacity}) — Kitchen Bin to Empty · E to Park`;
+    contextHint = `Pushing Cart (${hud.rollingCartStored}/${hud.rollingCartCapacity}) — Park (E) to load nappies, or Kitchen Bin to Empty`;
   } else if (hud.carryingMiniBin) {
-    contextHint = `Carrying Mini-Bin (${hud.miniBinStored}/${hud.miniBinCapacity}) — Kitchen Bin to Empty · E to Place`;
+    contextHint = `Carrying Mini-Bin (${hud.miniBinStored}/${hud.miniBinCapacity}) — Drop (E) to load nappies, or Kitchen Bin to Empty`;
   } else if (hud.nearRollingCart) {
-    contextHint = `Press E to roll Cart (${hud.rollingCartStored}/${hud.rollingCartCapacity})`;
+    contextHint = `Parked Cart (${hud.rollingCartStored}/${hud.rollingCartCapacity}) — Bring nappies here · E to Roll`;
   } else if (hud.nearMiniBin) {
-    contextHint = `Press E to move Mini-Bin (${hud.miniBinStored}/${hud.miniBinCapacity})`;
+    contextHint = `Mini-Bin (${hud.miniBinStored}/${hud.miniBinCapacity}) — Bring nappies here · E to Grab`;
   } else if (hushActive) {
     contextHint = `Pacifier Hush Active (${hud.hushRemaining.toFixed(1)}s)`;
   } else if (hud.carriedDiapers >= hud.carryCapacity) {

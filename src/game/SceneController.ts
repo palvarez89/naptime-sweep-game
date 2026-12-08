@@ -179,6 +179,7 @@ export class NaptimeSceneController {
   private pacifierCharges = 0;
   private hushTimer = 0;
   private blockedBlowoutTimer = 0;
+  private containerDepositCooldown = 0;
 
   private totalDiapersInNap = 4; // total weight in nap
   private blowoutInNap = 0;
@@ -687,6 +688,7 @@ export class NaptimeSceneController {
     this.pacifierCharges = getPacifierStats(this.upgrades).maxCharges;
     this.hushTimer = 0;
     this.blockedBlowoutTimer = 0;
+    this.containerDepositCooldown = 0;
 
     this.binnedThisNap = 0;
     this.starsEarnedThisNap = 0;
@@ -1137,6 +1139,12 @@ export class NaptimeSceneController {
     if (this.blockedBlowoutTimer > 0) {
       this.blockedBlowoutTimer = Math.max(0, this.blockedBlowoutTimer - dt);
     }
+    if (this.containerDepositCooldown > 0) {
+      this.containerDepositCooldown = Math.max(
+        0,
+        this.containerDepositCooldown - dt,
+      );
+    }
     if (this.timeRemaining <= 0) {
       this.triggerEndRun(false, 'timeout');
       return;
@@ -1321,22 +1329,16 @@ export class NaptimeSceneController {
       return;
     }
 
-    // 4. Floor Diaper physics + Pickup / Kick / Cart Auto-Scoop
+    // 4. Floor Diaper physics + Pickup / Kick
     const carryCap = getCarryCapacity(this.upgrades);
     const miniBinCap = getMiniBinCapacity(this.upgrades);
     const miniBinPurchased = hasMiniBinUpgrade(this.upgrades);
     const cartPurchased = hasRollingCartUpgrade(this.upgrades);
     const cartCap = getRollingCartCapacity(this.upgrades);
 
-    // Build curved-kick eligible receptacles
+    // Guided kick curves kicked floor diapers toward Kitchen Main Bin
     const curvedStrength = getCurvedKickStrength(this.upgrades);
     const curvedTargets: Vec2[] = [KITCHEN_BIN_POS];
-    if (miniBinPurchased && !this.carryingMiniBin && this.miniBinStored < miniBinCap) {
-      curvedTargets.push({ x: this.miniBinX, z: this.miniBinZ });
-    }
-    if (cartPurchased && !this.pushingCart && this.rollingCartStored < cartCap) {
-      curvedTargets.push({ x: this.cartX, z: this.cartZ });
-    }
 
     const spaceKickPressed = this.justPressed.has('Space');
     let kickedAnyThisFrame = false;
@@ -1353,7 +1355,7 @@ export class NaptimeSceneController {
         curvedStrength,
       );
 
-      // Kicked diaper landed straight into Kitchen Bin?
+      // Kicked/thrown diaper landed straight into Kitchen Bin?
       if (distanceBetween(diaper, KITCHEN_BIN_POS) <= KITCHEN_BIN_RADIUS - 0.15) {
         this.floorDiapers.splice(i, 1);
         this.scoreDepositedDiapers(
@@ -1361,42 +1363,6 @@ export class NaptimeSceneController {
           KITCHEN_BIN_POS.x,
           KITCHEN_BIN_POS.z,
         );
-        continue;
-      }
-
-      // Kicked/thrown diaper slid into placed Mini-Bin?
-      if (
-        miniBinPurchased &&
-        !this.carryingMiniBin &&
-        this.miniBinStored + diaper.weight <= miniBinCap &&
-        distanceBetween(diaper, { x: this.miniBinX, z: this.miniBinZ }) <=
-          BATHROOM_BIN_RADIUS - 0.15
-      ) {
-        this.floorDiapers.splice(i, 1);
-        this.miniBinStored += diaper.weight;
-        this.syncDadCarryVisuals();
-        audioEngine.playPickup();
-        this.spawnParticles(this.miniBinX, 0.45, this.miniBinZ, 6, 0xb7c7d4);
-        continue;
-      }
-
-      // Rolling Cart scoops floor diapers straight in when pushed (or kicked into docked cart)!
-      const cartDist = distanceBetween(diaper, { x: this.cartX, z: this.cartZ });
-      if (
-        cartPurchased &&
-        this.rollingCartStored + diaper.weight <= cartCap &&
-        ((this.pushingCart &&
-          (cartDist <= 0.92 || distanceBetween(dadPos, diaper) <= 0.85)) ||
-          (!this.pushingCart &&
-            Math.hypot(diaper.vx, diaper.vz) > 0.8 &&
-            cartDist <= ROLLING_CART_RADIUS - 0.2))
-      ) {
-        this.floorDiapers.splice(i, 1);
-        this.rollingCartStored += diaper.weight;
-        this.dadSquash = 0.18;
-        this.syncDadCarryVisuals();
-        audioEngine.playPickup();
-        this.spawnParticles(this.cartX, 0.55, this.cartZ, 6, 0x8ea894);
         continue;
       }
 
@@ -1450,6 +1416,7 @@ export class NaptimeSceneController {
         this.floorDiapers.splice(i, 1);
         this.carriedDiapers += diaper.weight;
         this.carriedKinds.push(diaper.kind);
+        this.containerDepositCooldown = 0.42;
         this.dadSquash = 0.28;
         audioEngine.playPickup();
         this.spawnParticles(
@@ -1504,6 +1471,7 @@ export class NaptimeSceneController {
         this.carryingMiniBin = dropRes.newCarryingMiniBin;
         this.miniBinX = dropRes.dropPos.x;
         this.miniBinZ = dropRes.dropPos.z;
+        this.containerDepositCooldown = 0.42;
         this.dadSquash = 0.25;
         audioEngine.playMiniBinPickup();
         this.spawnParticles(this.miniBinX, 0.4, this.miniBinZ, 6, 0xb7c7d4);
@@ -1523,6 +1491,7 @@ export class NaptimeSceneController {
       if (parkRes.toggled) {
         consumedE = true;
         this.pushingCart = parkRes.newPushingCart;
+        this.containerDepositCooldown = 0.42;
         this.dadSquash = 0.22;
         audioEngine.playCartLatch(false);
         this.spawnParticles(this.cartX, 0.55, this.cartZ, 6, 0x8ea894);
@@ -1586,8 +1555,13 @@ export class NaptimeSceneController {
       }
     }
 
-    // Auto-deposit arm diapers when walking past parked cart or placed mini-bin
-    if (!this.pushingCart && !this.carryingMiniBin && this.carriedDiapers > 0) {
+    // Deposit carried arm diapers when Dad brings them to a parked cart or placed mini-bin
+    if (
+      !this.pushingCart &&
+      !this.carryingMiniBin &&
+      this.carriedDiapers > 0 &&
+      this.containerDepositCooldown <= 0
+    ) {
       if (cartPurchased) {
         const depCart = tryDepositToRollingCart({
           pos: dadPos,

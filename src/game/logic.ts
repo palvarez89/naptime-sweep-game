@@ -78,7 +78,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     name: 'Bathroom Mini-Bin',
     shortTag: 'Holds 5–9',
     description:
-      'Starts in the bathroom corner. Press E to pick up, move, and set it down anywhere!',
+      'Starts in the bathroom corner. Drop it (E), bring nappies into it, then carry to Kitchen Bin!',
     maxLevel: 3,
     baseCost: 65,
     costMultiplier: 2.35,
@@ -88,7 +88,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     name: 'Rolling Nursery Cart',
     shortTag: 'Holds 8+',
     description:
-      'Starts in the kitchen corner. Press E to roll, scoop diapers, and park it anywhere!',
+      'Starts in the kitchen corner. Park it (E), load nappies by hand, then roll to Kitchen Bin!',
     maxLevel: 4,
     baseCost: 130,
     costMultiplier: 1.9,
@@ -1054,8 +1054,8 @@ export function tryDropMiniBin(params: {
       dropPos: { ...dadPos },
     };
   }
-  const rawX = dadPos.x + Math.sin(facing) * 0.58;
-  const rawZ = dadPos.z + Math.cos(facing) * 0.58;
+  const rawX = dadPos.x + Math.sin(facing) * 0.68;
+  const rawZ = dadPos.z + Math.cos(facing) * 0.68;
   const resolved = resolveCircleAgainstAABBs(rawX, rawZ, 0.32, obstacles);
   return {
     dropped: true,
@@ -1203,19 +1203,38 @@ export function createThrownDiaper(params: {
   dirX: number;
   dirZ: number;
   upgrades: UpgradeLevels;
+  rng?: () => number;
 }): DiaperItem {
-  const { id, kind, dadPos, dirX, dirZ, upgrades } = params;
+  const {
+    id,
+    kind,
+    dadPos,
+    dirX,
+    dirZ,
+    upgrades,
+    rng = Math.random,
+  } = params;
   const len = Math.hypot(dirX, dirZ) || 1;
-  const nx = dirX / len;
-  const nz = dirZ / len;
+  const baseNx = dirX / len;
+  const baseNz = dirZ / len;
+  const baseAngle = Math.atan2(baseNz, baseNx);
+  const angleSpread = (rng() - 0.5) * 0.34; // ~±9.7 deg natural human toss spread
+  const thrownAngle = baseAngle + angleSpread;
+  const nx = Math.cos(thrownAngle);
+  const nz = Math.sin(thrownAngle);
+
   const throwStats = getThrowStats(upgrades);
   const baseThrowSpeed = throwStats.unlocked ? throwStats.speed : 5.5;
+  const speedVariance = 0.88 + rng() * 0.24;
+  const vyVariance = 0.9 + rng() * 0.22;
   const throwSpeed =
     (baseThrowSpeed + upgrades.speed * 0.18) *
-    (kind === 'blowout' ? 0.88 : 1.0);
+    (kind === 'blowout' ? 0.88 : 1.0) *
+    speedVariance;
   const throwVy =
     (throwStats.unlocked ? throwStats.vy : 2.3) *
-    (kind === 'blowout' ? 0.92 : 1.0);
+    (kind === 'blowout' ? 0.92 : 1.0) *
+    vyVariance;
 
   const spawnPos = resolveCircleAgainstAABBs(
     dadPos.x + nx * 0.44,
@@ -1234,9 +1253,9 @@ export function createThrownDiaper(params: {
     vy: throwVy,
     vz: nz * throwSpeed,
     rotationY: Math.atan2(nx, nz),
-    tiltX: 0.12,
-    tiltZ: 0,
-    spinVel: 6.0,
+    tiltX: 0.08 + (rng() - 0.5) * 0.24,
+    tiltZ: (rng() - 0.5) * 0.24,
+    spinVel: (rng() > 0.5 ? 1 : -1) * (4.5 + rng() * 5.0),
     tintIndex: id % 3,
     kickCooldown: 0.42,
     bounceSquash: 0.25,
