@@ -4,7 +4,12 @@ import {
   getUpgradeLockReason,
   UPGRADE_CATALOG,
 } from '../game/logic';
-import { EndRunSnapshot, UpgradeId, UpgradeLevels } from '../game/types';
+import {
+  EndRunSnapshot,
+  LevelFeatureId,
+  UpgradeId,
+  UpgradeLevels,
+} from '../game/types';
 
 export interface DebugModalCallbacks {
   upgrades: UpgradeLevels;
@@ -113,7 +118,7 @@ const DebugToolsPanel: React.FC<DebugModalCallbacks> = ({
             ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {UPGRADE_CATALOG.map((def) => {
               const lvl = upgrades[def.id];
               return (
@@ -122,7 +127,7 @@ const DebugToolsPanel: React.FC<DebugModalCallbacks> = ({
                   className="flex items-center justify-between gap-2 rounded-xl bg-[#faf6ee] border border-[#dfd6c6] px-2.5 py-1.5"
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[#3d3832] truncate">
+                    <div className="text-xs font-semibold text-[#3d3832] leading-snug">
                       {def.name}
                     </div>
                     <div className="text-[10px] font-bold text-[#7d7265] tabular-nums">
@@ -233,6 +238,148 @@ interface EndNapModalProps extends DebugModalCallbacks {
   onTitle: () => void;
 }
 
+const LEVEL_FEATURE_INFO: Record<
+  LevelFeatureId,
+  {
+    title: string;
+    badge: string;
+    badgeClass: string;
+    description: string;
+  }
+> = {
+  creakingPlank: {
+    title: 'Creaking Floorboards',
+    badge: 'Hold Shift / Gentle Stick',
+    badgeClass: 'bg-[#f2e4cc] text-[#855521] border-[#dfc8a2]',
+    description:
+      'Loose boards creak loudly if you walk or run across them. Tiptoe silently over them so baby stays asleep.',
+  },
+  squeakyToy: {
+    title: 'Squeaky Toys',
+    badge: 'Walk Around',
+    badgeClass: 'bg-[#f4e2dc] text-[#9b4432] border-[#e2bfb5]',
+    description:
+      'Floor toys squeak loudly if stepped on—even while tiptoeing! Steer around them as you cross the rooms.',
+  },
+  blowout: {
+    title: 'Heavy Blowout Nappies',
+    badge: '2 Slots · Never Throw',
+    badgeClass: 'bg-[#efe0d4] text-[#7c3f24] border-[#d9b9a3]',
+    description:
+      'Extra-messy nappies take 2 arm slots to carry and must never be thrown—tossing one makes a huge mess and ends the nap instantly!',
+  },
+};
+
+const FeatureIcon: React.FC<{ feature: LevelFeatureId }> = ({ feature }) => {
+  if (feature === 'creakingPlank') {
+    return (
+      <svg viewBox="0 0 28 28" className="w-7 h-7 shrink-0" aria-hidden="true">
+        <rect x="3" y="7" width="22" height="5.5" rx="1.5" fill="#d3a679" stroke="#6c4d2f" strokeWidth="1.5" />
+        <rect x="3" y="15.5" width="22" height="5.5" rx="1.5" fill="#c39264" stroke="#6c4d2f" strokeWidth="1.5" />
+        <path d="M11 9.5l3 1.5 3-1.5" fill="none" stroke="#6c4d2f" strokeWidth="1.3" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (feature === 'squeakyToy') {
+    return (
+      <svg viewBox="0 0 28 28" className="w-7 h-7 shrink-0" aria-hidden="true">
+        <circle cx="14" cy="15.5" r="7.5" fill="#f0c45c" stroke="#7c5c1c" strokeWidth="1.5" />
+        <circle cx="11.5" cy="13.5" r="1.1" fill="#4b443c" />
+        <circle cx="16.5" cy="13.5" r="1.1" fill="#4b443c" />
+        <path d="M9 6.5c1.5-1.6 3.5-2.2 5-2.2s3.5.6 5 2.2" fill="none" stroke="#c96249" strokeWidth="1.7" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 28 28" className="w-7 h-7 shrink-0" aria-hidden="true">
+      <path
+        d="M5.5 13C5.5 9.2 9.2 7.2 14 7.2s8.5 2 8.5 5.8c0 4.8-3 8.5-8.5 8.5S5.5 17.8 5.5 13z"
+        fill="#f2dfd0"
+        stroke="#7c3f24"
+        strokeWidth="1.6"
+      />
+      <path d="M8.5 12.5h11" stroke="#b8603c" strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx="19.5" cy="8.5" r="3" fill="#c96249" />
+      <path d="M19.5 7v1.8M19.5 10.2h.01" stroke="#fcfaf5" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+};
+
+interface LevelIntroModalProps {
+  napLevel: number;
+  features: LevelFeatureId[];
+  onStart: () => void;
+}
+
+export const LevelIntroModal: React.FC<LevelIntroModalProps> = ({
+  napLevel,
+  features,
+  onStart,
+}) => {
+  return (
+    <div
+      data-testid="level-intro-modal"
+      className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[rgba(61,56,50,0.36)] overflow-y-auto"
+    >
+      <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[#faf6ee] border border-[#dcd2c3] p-5 sm:p-6 shadow-[0_22px_56px_rgba(48,40,32,0.22)] my-auto">
+        <div className="text-xs font-bold uppercase tracking-wider text-[#6e8a74] mb-0.5">
+          Nap #{napLevel} Watch-Out
+        </div>
+        <h2 className="font-display font-semibold text-2xl text-[#3d3832]">
+          New in This Nap
+        </h2>
+        <p className="text-sm text-[#665c52] mt-1 mb-4">
+          Keep an eye out for {features.length === 1 ? 'this new item' : 'these new items'} before you start sweeping:
+        </p>
+
+        <div className="flex flex-col gap-2.5 mb-5">
+          {features.map((featureId) => {
+            const info = LEVEL_FEATURE_INFO[featureId];
+            return (
+              <div
+                key={featureId}
+                data-intro-feature={featureId}
+                className="flex items-start gap-3 rounded-2xl bg-[#f3ede2] border border-[#e0d7c7] p-3.5"
+              >
+                <div className="w-11 h-11 rounded-xl bg-[#faf6ee] border border-[#dfd6c6] flex items-center justify-center shrink-0">
+                  <FeatureIcon feature={featureId} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-display font-semibold text-base text-[#3d3832]">
+                      {info.title}
+                    </h3>
+                    <span
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-lg border ${info.badgeClass}`}
+                    >
+                      {info.badge}
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm leading-snug text-[#5e554b] mt-1">
+                    {info.description}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          data-testid="confirm-level-intro"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onStart();
+          }}
+          className="w-full py-3 rounded-2xl bg-[#6f8f76] hover:bg-[#5e7d65] text-[#fcfaf5] font-display font-semibold text-base shadow-[0_6px_18px_rgba(94,125,101,0.25)] cursor-pointer transition-colors"
+        >
+          Start Nap #{napLevel}
+        </button>
+      </div>
+    </div>
+  );
+};
+
 export const EndNapModal: React.FC<EndNapModalProps> = ({
   summary,
   stars,
@@ -242,11 +389,18 @@ export const EndNapModal: React.FC<EndNapModalProps> = ({
   onTitle,
   ...debugProps
 }) => {
+  const title = summary.victory
+    ? 'Spotless Floor!'
+    : summary.reason === 'blowoutMess'
+      ? 'Blowout Mess!'
+      : 'Baby Woke Up!';
   const subtitle = summary.victory
     ? 'Every folded diaper made it to the kitchen bin without waking baby.'
-    : summary.reason === 'noise'
-      ? 'Too much noise near the crib — baby stirred awake!'
-      : 'Naptime ran out before all diapers were cleared.';
+    : summary.reason === 'blowoutMess'
+      ? 'You threw a heavy blowout diaper — it splattered everywhere and ended the nap!'
+      : summary.reason === 'noise'
+        ? 'Too much noise near the crib — baby stirred awake!'
+        : 'Naptime ran out before all diapers were cleared.';
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[rgba(61,56,50,0.36)] overflow-y-auto">
@@ -258,7 +412,7 @@ export const EndNapModal: React.FC<EndNapModalProps> = ({
               Nap #{summary.napLevel} {summary.victory ? 'Complete' : 'Ended'}
             </div>
             <h2 className="font-display font-semibold text-2xl sm:text-3xl text-[#3d3832]">
-              {summary.victory ? 'Spotless Floor!' : 'Baby Woke Up!'}
+              {title}
             </h2>
             <p className="text-sm text-[#665c52] mt-0.5">{subtitle}</p>
           </div>
@@ -310,7 +464,7 @@ export const EndNapModal: React.FC<EndNapModalProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {UPGRADE_CATALOG.map((def) => {
               const lvl = upgrades[def.id];
               const isMax = lvl >= def.maxLevel;
@@ -324,59 +478,66 @@ export const EndNapModal: React.FC<EndNapModalProps> = ({
                 <div
                   key={def.id}
                   data-upgrade-card={def.id}
-                  className={`flex items-center justify-between gap-2.5 rounded-2xl border px-3 py-2.5 ${
+                  className={`flex flex-col justify-between gap-2 rounded-2xl border px-3.5 py-2.5 ${
                     isLocked
                       ? 'bg-[#efeae0] border-[#dcd3c4] opacity-85'
                       : 'bg-[#f4efe5] border-[#e0d7c7]'
                   }`}
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-semibold text-sm text-[#3d3832] truncate">
+                  <div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-semibold text-sm text-[#3d3832] leading-snug">
                         {def.name}
                       </span>
-                      <span className="text-[11px] font-bold text-[#7d7265] tabular-nums shrink-0">
-                        Lv {lvl}/{def.maxLevel}
+                      <span
+                        className={`text-[11px] font-semibold shrink-0 ${
+                          isLocked ? 'text-[#a86246]' : 'text-[#5e7b65]'
+                        }`}
+                      >
+                        {isLocked ? lockReason : def.shortTag}
                       </span>
                     </div>
-                    <div
-                      className={`text-[11px] font-semibold mt-0.5 ${
-                        isLocked ? 'text-[#a86246]' : 'text-[#5e7b65]'
-                      }`}
-                    >
-                      {isLocked ? lockReason : def.shortTag}
-                    </div>
-                    <p className="text-[11px] leading-snug text-[#6d6357] mt-0.5 line-clamp-2">
+                    <p className="text-xs leading-snug text-[#665c52] mt-1">
                       {def.description}
                     </p>
-                    <div className="h-1.5 w-full rounded-full bg-[#dcd3c3] overflow-hidden mt-2">
-                      <div
-                        className="h-full rounded-full bg-[#6f8f76] transition-[width] duration-150"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
                   </div>
 
-                  <button
-                    type="button"
-                    data-upgrade={def.id}
-                    disabled={!canAfford}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      onBuyUpgrade(def.id);
-                    }}
-                    className={`shrink-0 px-2.5 py-2 rounded-xl font-display font-semibold text-xs tabular-nums transition-colors ${
-                      isMax
-                        ? 'bg-[#e6dfd2] text-[#83796d] cursor-default'
-                        : isLocked
-                          ? 'bg-[#e5ddd0] text-[#8f7b6d] cursor-not-allowed'
-                          : canAfford
-                            ? 'bg-[#6f8f76] hover:bg-[#5e7d65] text-[#fcfaf5] cursor-pointer shadow-sm'
-                            : 'bg-[#e8e1d5] text-[#9b9083] cursor-not-allowed'
-                    }`}
-                  >
-                    {isMax ? 'Maxed' : isLocked ? 'Locked' : `★ ${cost}`}
-                  </button>
+                  <div className="flex items-center gap-2.5 pt-0.5">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between text-[10px] font-bold text-[#7d7265] tabular-nums mb-1">
+                        <span>
+                          Lv {lvl}/{def.maxLevel}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-[#dcd3c3] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#6f8f76] transition-[width] duration-150"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-upgrade={def.id}
+                      disabled={!canAfford}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onBuyUpgrade(def.id);
+                      }}
+                      className={`shrink-0 px-3 py-1.5 rounded-xl font-display font-semibold text-xs tabular-nums transition-colors ${
+                        isMax
+                          ? 'bg-[#e6dfd2] text-[#83796d] cursor-default'
+                          : isLocked
+                            ? 'bg-[#e5ddd0] text-[#8f7b6d] cursor-not-allowed'
+                            : canAfford
+                              ? 'bg-[#6f8f76] hover:bg-[#5e7d65] text-[#fcfaf5] cursor-pointer shadow-sm'
+                              : 'bg-[#e8e1d5] text-[#9b9083] cursor-not-allowed'
+                      }`}
+                    >
+                      {isMax ? 'Maxed' : isLocked ? 'Locked' : `★ ${cost}`}
+                    </button>
+                  </div>
                 </div>
               );
             })}

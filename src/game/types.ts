@@ -1,4 +1,6 @@
-export type GameScreenState = 'title' | 'playing' | 'paused' | 'gameover';
+export type GameScreenState = 'title' | 'intro' | 'playing' | 'paused' | 'gameover';
+
+export type LevelFeatureId = 'creakingPlank' | 'squeakyToy' | 'blowout';
 
 export type UpgradeId =
   | 'carry'
@@ -117,6 +119,8 @@ export interface HudSnapshot {
   kickUnlocked: boolean;
   curvedKickUnlocked: boolean;
   throwUnlocked: boolean;
+  nextThrowIsBlowout: boolean;
+  introFeatures: LevelFeatureId[];
   isTiptoeing: boolean;
   blowoutInNap: number;
   creakPlankCount: number;
@@ -127,7 +131,7 @@ export interface HudSnapshot {
 
 export interface EndRunSnapshot {
   victory: boolean;
-  reason: 'cleared' | 'noise' | 'timeout';
+  reason: 'cleared' | 'noise' | 'timeout' | 'blowoutMess';
   napLevel: number;
   binnedThisNap: number;
   totalDiapersInNap: number;

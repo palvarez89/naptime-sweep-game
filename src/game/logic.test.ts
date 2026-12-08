@@ -24,6 +24,7 @@ import {
   getRollingCartCapacity,
   getThrowStats,
   getTotalMaxUpgradeCost,
+  getUnseenLevelFeatures,
   getUpgradeLockReason,
   hasMiniBinUpgrade,
   hasRollingCartUpgrade,
@@ -48,6 +49,7 @@ import {
   DAD_SPAWN_POS,
   DiaperItem,
   KITCHEN_BIN_POS,
+  LevelFeatureId,
   MINI_BIN_CAPACITY,
   ROLLING_CART_BASE_CAPACITY,
   ROLLING_CART_DOCK_POS,
@@ -109,10 +111,15 @@ test('purchasing upgrades deducts stars and increases stats', () => {
 test('economy pacing prevents maxing upgrades before Nap #10 and unlocks full mastery around Nap #25+', () => {
   const totalMaxCost = getTotalMaxUpgradeCost();
 
+  const carryUnlocked = { ...createInitialUpgrades(), carry: 1 };
   let cumulativeByNap10 = 0;
   let cumulativeByNap28 = 0;
   for (let nap = 1; nap <= 28; nap++) {
-    const diatoms = generateDiapersForNap(nap, () => 0.5);
+    const diatoms = generateDiapersForNap(
+      nap,
+      () => 0.5,
+      nap >= 4 ? carryUnlocked : createInitialUpgrades(),
+    );
     const totalWeight = diatoms.reduce((acc, d) => acc + d.weight, 0);
     const reward = totalWeight * getDiaperReward(nap) + getClearBonus(nap) + 12;
     if (nap <= 10) cumulativeByNap10 += reward;
@@ -155,8 +162,19 @@ test('all diapers spawn near the crib and stack into a mountain as count grows',
   assert.ok(stackedOnly[0].y < beforeY);
 });
 
-test('heavy blowout diapers appear past Nap #3 and require 2 carry slots', () => {
-  const nap4 = generateDiapersForNap(4, () => 0.5);
+test('heavy blowout diapers never spawn without Gentle Arms upgrade and require 2 carry slots', () => {
+  const baseUpgrades = createInitialUpgrades();
+  assert.equal(getBlowoutCountForNap(4, baseUpgrades), 0);
+  assert.equal(getBlowoutCountForNap(12, baseUpgrades), 0);
+  assert.equal(
+    generateDiapersForNap(10, () => 0.5, baseUpgrades).some(
+      (d) => d.kind === 'blowout',
+    ),
+    false,
+  );
+
+  const upgradedCarry = { ...baseUpgrades, carry: 1 };
+  const nap4 = generateDiapersForNap(4, () => 0.5, upgradedCarry);
   const blowouts = nap4.filter((d) => d.kind === 'blowout');
   assert.ok(blowouts.length >= 1);
   assert.equal(blowouts[0].weight, 2);
@@ -174,6 +192,36 @@ test('heavy blowout diapers appear past Nap #3 and require 2 carry slots', () =>
   assert.equal(canPickupDiaper(DAD_SPAWN_POS, blowoutNearDad, 1, 2, false), false);
   // Carry capacity 2 with 0 carried succeeds
   assert.equal(canPickupDiaper(DAD_SPAWN_POS, blowoutNearDad, 0, 2, false), true);
+});
+
+test('new-level intro selector reports only unseen hazards/items for the starting nap', () => {
+  const seen = new Set<LevelFeatureId>();
+  assert.deepEqual(
+    getUnseenLevelFeatures({
+      creakPlankCount: 0,
+      squeakyToyCount: 0,
+      blowoutCount: 0,
+      seenFeatures: seen,
+    }),
+    [],
+  );
+
+  const nap4Features = getUnseenLevelFeatures({
+    creakPlankCount: 1,
+    squeakyToyCount: 0,
+    blowoutCount: 0,
+    seenFeatures: seen,
+  });
+  assert.deepEqual(nap4Features, ['creakingPlank']);
+  for (const f of nap4Features) seen.add(f);
+
+  const nap5WithCarry = getUnseenLevelFeatures({
+    creakPlankCount: 1,
+    squeakyToyCount: 1,
+    blowoutCount: 1,
+    seenFeatures: seen,
+  });
+  assert.deepEqual(nap5WithCarry, ['squeakyToy', 'blowout']);
 });
 
 test('creaking floorboards respect tiptoe while squeaky toys always squeak', () => {
@@ -477,6 +525,7 @@ test('throwing a diaper is locked at Lv 0 and travels farther as Diaper Toss upg
     dirX: 1,
     dirZ: 0,
     upgrades,
+    rng: () => 0.5,
   });
   assert.equal(thrownLv1.kind, 'blowout');
   assert.equal(thrownLv1.weight, 2);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HudOverlay } from './components/HudOverlay';
-import { EndNapModal, PauseModal } from './components/StatusModal';
+import { EndNapModal, LevelIntroModal, PauseModal } from './components/StatusModal';
 import { TitleOverlay } from './components/TitleOverlay';
 import { createInitialUpgrades } from './game/logic';
 import { NaptimeSceneController } from './game/SceneController';
@@ -43,6 +43,8 @@ const INITIAL_HUD: HudSnapshot = {
   nearMiniBin: false,
   nearKitchenBin: false,
   throwUnlocked: false,
+  nextThrowIsBlowout: false,
+  introFeatures: [],
   kickUnlocked: false,
   curvedKickUnlocked: false,
   isTiptoeing: false,
@@ -183,6 +185,14 @@ export default function App() {
 
       {hud.screen === 'title' && (
         <TitleOverlay onStart={handleStartFromTitle} />
+      )}
+
+      {hud.screen === 'intro' && hud.introFeatures.length > 0 && (
+        <LevelIntroModal
+          napLevel={hud.napLevel}
+          features={hud.introFeatures}
+          onStart={() => controllerRef.current?.confirmLevelIntro()}
+        />
       )}
 
       {(hud.screen === 'playing' || hud.screen === 'paused') && (

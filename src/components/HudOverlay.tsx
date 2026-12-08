@@ -150,6 +150,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     contextHint = `Mini-Bin (${hud.miniBinStored}/${hud.miniBinCapacity}) — Bring nappies here · E to Grab`;
   } else if (hushActive) {
     contextHint = `Pacifier Hush Active (${hud.hushRemaining.toFixed(1)}s)`;
+  } else if (hud.throwUnlocked && hud.nextThrowIsBlowout && hud.carriedDiapers > 0) {
+    contextHint = 'Heavy Blowout — Carry to Bin (throwing makes an instant mess!)';
   } else if (hud.carriedDiapers >= hud.carryCapacity) {
     if (hud.throwUnlocked && hud.kickUnlocked) {
       contextHint = 'Arms full — Take to Bin (F Throw or Space Kick)';
@@ -188,7 +190,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   } else if (hud.throwUnlocked && hud.carriedDiapers > 0 && !hud.carryingMiniBin) {
     actionLabel = 'Throw';
     actionEnabled = true;
-    actionColorClass = 'bg-[#c87d55] active:bg-[#ad6742] text-[#fcfaf5] border-[#9e5b38]';
+    actionColorClass = hud.nextThrowIsBlowout
+      ? 'bg-[#b95742] active:bg-[#9b4432] text-[#fcfaf5] border-[#8b3a29]'
+      : 'bg-[#c87d55] active:bg-[#ad6742] text-[#fcfaf5] border-[#9e5b38]';
   } else if (hud.kickUnlocked) {
     actionLabel = 'Kick';
     actionEnabled = true;

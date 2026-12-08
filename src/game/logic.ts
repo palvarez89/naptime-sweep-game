@@ -11,6 +11,7 @@ import {
   DiaperItem,
   KITCHEN_BIN_POS,
   KITCHEN_BIN_RADIUS,
+  LevelFeatureId,
   MINI_BIN_CAPACITY,
   PICKUP_RADIUS,
   ROLLING_CART_BASE_CAPACITY,
@@ -28,8 +29,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     id: 'carry',
     name: 'Gentle Arms',
     shortTag: '+1 Carry',
-    description:
-      'Carry 1 more diaper slot in your arms (heavy blowouts take 2 slots).',
+    description: 'Carry +1 diaper slot in your arms (blowouts take 2).',
     maxLevel: 7,
     baseCost: 35,
     costMultiplier: 1.65,
@@ -38,7 +38,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     id: 'speed',
     name: 'Grip Socks',
     shortTag: '+12% Speed',
-    description: 'Move briskly across hardwood and tile without extra noise.',
+    description: 'Walk faster across rooms without adding extra noise.',
     maxLevel: 8,
     baseCost: 30,
     costMultiplier: 1.55,
@@ -47,8 +47,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     id: 'kick',
     name: 'Soft Footwork',
     shortTag: 'Kick Diapers',
-    description:
-      'Nudge or press Space to kick floor diapers smoothly across the floor.',
+    description: 'Kick floor diapers across the room (Space or bump).',
     maxLevel: 6,
     baseCost: 42,
     costMultiplier: 1.72,
@@ -57,8 +56,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     id: 'curvedKick',
     name: 'Guided Kick',
     shortTag: 'Curved Aim',
-    description:
-      'Kicked diapers curve gently around furniture toward the nearest bin.',
+    description: 'Kicked diapers curve gently toward the kitchen bin.',
     maxLevel: 5,
     baseCost: 60,
     costMultiplier: 1.8,
@@ -67,8 +65,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     id: 'throw',
     name: 'Diaper Toss',
     shortTag: 'Throw + Range',
-    description:
-      'Unlock throwing carried diapers (F / Space / Action). Higher levels lob farther & faster.',
+    description: 'Lob standard nappies (F / Action). Never throw heavy ones!',
     maxLevel: 6,
     baseCost: 45,
     costMultiplier: 1.65,
@@ -77,8 +74,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     id: 'miniBin',
     name: 'Bathroom Mini-Bin',
     shortTag: 'Holds 5–9',
-    description:
-      'Starts in the bathroom corner. Drop it (E), bring nappies into it, then carry to Kitchen Bin!',
+    description: 'Corner bin: drop it (E), load nappies, carry to kitchen.',
     maxLevel: 3,
     baseCost: 65,
     costMultiplier: 2.35,
@@ -87,8 +83,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     id: 'rollingCart',
     name: 'Rolling Nursery Cart',
     shortTag: 'Holds 8+',
-    description:
-      'Starts in the kitchen corner. Park it (E), load nappies by hand, then roll to Kitchen Bin!',
+    description: 'Corner cart: park it (E), load nappies, roll to kitchen.',
     maxLevel: 4,
     baseCost: 130,
     costMultiplier: 1.9,
@@ -97,8 +92,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     id: 'pacifier',
     name: 'Pacifier Soothe',
     shortTag: 'Calm Baby [Q]',
-    description:
-      'Active calm charges (Q or HUD tap) that drop Baby Stir and grant brief hush grace.',
+    description: 'Press Q or tap HUD to calm Baby Stir and hush noise.',
     maxLevel: 5,
     baseCost: 70,
     costMultiplier: 1.85,
@@ -107,7 +101,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     id: 'quietRugs',
     name: 'Plush Felt Pads',
     shortTag: '-11% Noise',
-    description: 'Softens footsteps, kicks, and creaks so baby stays asleep.',
+    description: 'Cuts footstep, kick, and creak noise near the crib.',
     maxLevel: 8,
     baseCost: 36,
     costMultiplier: 1.56,
@@ -116,7 +110,7 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     id: 'whiteNoise',
     name: 'Lullaby Hum',
     shortTag: '+6s Nap Time',
-    description: 'Extends baby’s nap duration before waking up naturally.',
+    description: 'Adds +6s to each nap before baby wakes naturally.',
     maxLevel: 8,
     baseCost: 32,
     costMultiplier: 1.56,
@@ -276,9 +270,31 @@ export function getDiaperCountForNap(napLevel: number): number {
   return Math.min(36, 6 + (napLevel - 2) * 2);
 }
 
-export function getBlowoutCountForNap(napLevel: number): number {
-  if (napLevel <= 3) return 0;
+export function getBlowoutCountForNap(
+  napLevel: number,
+  upgrades: UpgradeLevels = createInitialUpgrades(),
+): number {
+  if (napLevel <= 3 || upgrades.carry < 1) return 0;
   return Math.min(11, 1 + Math.floor((napLevel - 4) * 0.55));
+}
+
+export function getUnseenLevelFeatures(params: {
+  creakPlankCount: number;
+  squeakyToyCount: number;
+  blowoutCount: number;
+  seenFeatures: ReadonlySet<LevelFeatureId>;
+}): LevelFeatureId[] {
+  const unseen: LevelFeatureId[] = [];
+  if (params.creakPlankCount > 0 && !params.seenFeatures.has('creakingPlank')) {
+    unseen.push('creakingPlank');
+  }
+  if (params.squeakyToyCount > 0 && !params.seenFeatures.has('squeakyToy')) {
+    unseen.push('squeakyToy');
+  }
+  if (params.blowoutCount > 0 && !params.seenFeatures.has('blowout')) {
+    unseen.push('blowout');
+  }
+  return unseen;
 }
 
 export function getDiaperReward(napLevel: number): number {
@@ -450,9 +466,10 @@ const MOUNTAIN_SLOTS: { dx: number; dz: number; layer: number }[] = [
 export function generateDiapersForNap(
   napLevel: number,
   rng: () => number = Math.random,
+  upgrades: UpgradeLevels = createInitialUpgrades(),
 ): DiaperItem[] {
   const count = getDiaperCountForNap(napLevel);
-  const blowoutTarget = getBlowoutCountForNap(napLevel);
+  const blowoutTarget = getBlowoutCountForNap(napLevel, upgrades);
   const items: DiaperItem[] = [];
 
   // Spread blowout diapers evenly toward upper-middle & outer pile spots
