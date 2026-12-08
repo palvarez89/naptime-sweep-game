@@ -94,7 +94,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({ onStart }) => {
       {/* Single flat borderless control hint line */}
       <div className="w-full text-center">
         <p className="inline-block px-4 py-1.5 rounded-full bg-[rgba(250,246,238,0.84)] text-xs sm:text-[13px] font-medium text-[#5c5349] tracking-wide shadow-sm">
-          WASD / Arrows Move · Shift Tiptoe · Space Kick · E Bathroom Bin · Esc Pause
+          WASD / Stick Move · Shift Tiptoe · Space Kick · E Grab Bin / Cart · Q Soothe · Esc Pause
         </p>
       </div>
     </div>

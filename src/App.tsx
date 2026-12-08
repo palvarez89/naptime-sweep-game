@@ -8,6 +8,7 @@ import {
   EndRunSnapshot,
   HudSnapshot,
   MINI_BIN_CAPACITY,
+  ROLLING_CART_BASE_CAPACITY,
   UpgradeId,
   UpgradeLevels,
 } from './game/types';
@@ -16,23 +17,38 @@ const INITIAL_HUD: HudSnapshot = {
   screen: 'title',
   napLevel: 1,
   stars: 0,
-  timeRemaining: 46,
-  totalNapTime: 46,
+  timeRemaining: 44,
+  totalNapTime: 44,
   wakeMeter: 0,
   floorDiapers: 4,
+  floorDiaperWeight: 4,
   carriedDiapers: 0,
   carryCapacity: 1,
   miniBinPurchased: false,
   miniBinStored: 0,
   miniBinCapacity: MINI_BIN_CAPACITY,
   carryingMiniBin: false,
+  rollingCartPurchased: false,
+  rollingCartStored: 0,
+  rollingCartCapacity: ROLLING_CART_BASE_CAPACITY,
+  pushingCart: false,
+  nearRollingCart: false,
+  pacifierUnlocked: false,
+  pacifierCharges: 0,
+  pacifierMaxCharges: 0,
+  hushRemaining: 0,
   totalDiapersLeft: 4,
   totalDiapersInNap: 4,
   binnedThisNap: 0,
   nearMiniBin: false,
   nearKitchenBin: false,
   kickUnlocked: false,
+  curvedKickUnlocked: false,
   isTiptoeing: false,
+  blowoutInNap: 0,
+  creakPlankCount: 0,
+  squeakyToyCount: 0,
+  blockedBlowoutHint: false,
   muted: false,
 };
 
@@ -43,6 +59,13 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [endSummary, setEndSummary] = useState<EndRunSnapshot | null>(null);
   const [upgrades, setUpgrades] = useState<UpgradeLevels>(createInitialUpgrades);
+  const [touchActivated, setTouchActivated] = useState(false);
+
+  useEffect(() => {
+    const onFirstTouch = () => setTouchActivated(true);
+    window.addEventListener('touchstart', onFirstTouch, { passive: true, once: true });
+    return () => window.removeEventListener('touchstart', onFirstTouch);
+  }, []);
 
   useEffect(() => {
     const mountEl = canvasMountRef.current;
@@ -101,6 +124,18 @@ export default function App() {
     controllerRef.current?.returnToTitle();
   }, []);
 
+  const handleVirtualMove = useCallback((x: number, z: number, tiptoe: boolean) => {
+    controllerRef.current?.setVirtualInput(x, z, tiptoe);
+  }, []);
+
+  const handleTouchAction = useCallback(() => {
+    controllerRef.current?.triggerContextAction();
+  }, []);
+
+  const handlePacifierSoothe = useCallback(() => {
+    controllerRef.current?.triggerPacifierSoothe();
+  }, []);
+
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#e6dfd3]">
       {/* Isolated WebGL canvas container */}
@@ -117,9 +152,13 @@ export default function App() {
       {(hud.screen === 'playing' || hud.screen === 'paused') && (
         <HudOverlay
           hud={hud}
+          touchActivated={touchActivated}
           onToggleMute={() => controllerRef.current?.toggleMute()}
           onPause={() => controllerRef.current?.pauseGame()}
           onRestart={() => controllerRef.current?.retrySameNap()}
+          onPacifierSoothe={handlePacifierSoothe}
+          onVirtualMove={handleVirtualMove}
+          onTouchAction={handleTouchAction}
         />
       )}
 

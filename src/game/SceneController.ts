@@ -3,19 +3,31 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { audioEngine } from './audio';
 import {
   applyKickToDiaper,
+  applyPacifierSoothe,
+  calculateHazardNoiseBurst,
   calculateKickNoiseBurst,
   calculateNoiseRate,
   canKickDiaper,
   canPickupDiaper,
+  checkCreakingPlankTrigger,
+  checkSqueakyToyTrigger,
   createInitialUpgrades,
   distanceBetween,
+  generateCreakingPlanks,
   generateDiapersForNap,
+  generateSqueakyToys,
   getCarryCapacity,
   getClearBonus,
+  getCurvedKickStrength,
   getDiaperReward,
+  getMiniBinCapacity,
   getMoveSpeed,
   getNapDuration,
+  getPacifierStats,
+  getRollingCartCapacity,
+  getRollingCartSpeedFactor,
   hasMiniBinUpgrade,
+  hasRollingCartUpgrade,
   isNapVictory,
   purchaseUpgrade,
   resolveCircleAgainstAABBs,
@@ -23,39 +35,53 @@ import {
   stepDiaperPhysics,
   tryDepositToKitchenBin,
   tryDepositToMiniBin,
+  tryDepositToRollingCart,
   tryPickupWholeMiniBin,
+  tryTogglePushRollingCart,
+  APARTMENT_OBSTACLES,
 } from './logic';
 import {
   buildApartmentEnvironment,
   createBathroomMiniBin,
+  createCreakingPlankMesh,
   createCribAndBaby,
   createDadModel,
   createFoldedDiaperMesh,
   createKitchenBin,
+  createRollingCart,
+  createSqueakyToyMesh,
+  CreakingPlankRig,
   CribRig,
   DadRig,
   KitchenBinRig,
   MiniBinRig,
+  RollingCartRig,
+  SqueakyToyRig,
 } from './models';
 import { createProceduralTextures, ProceduralTextureSet } from './textures';
 import {
   BATHROOM_BIN_DOCK_POS,
   BATHROOM_BIN_RADIUS,
+  CreakingPlank,
+  CRIB_POS,
   DAD_RADIUS,
   DAD_SPAWN_POS,
   DiaperItem,
+  DiaperKind,
   EndRunSnapshot,
   GameScreenState,
   HudSnapshot,
   KITCHEN_BIN_POS,
   KITCHEN_BIN_RADIUS,
-  MINI_BIN_CAPACITY,
+  ROLLING_CART_DOCK_POS,
+  ROLLING_CART_RADIUS,
+  SqueakyToy,
   UpgradeId,
   UpgradeLevels,
+  Vec2,
 } from './types';
 
 // Reusable scratch math objects (zero GC in render loop)
-const _vec3 = new THREE.Vector3();
 const _camTargetPos = new THREE.Vector3();
 const _camLookTarget = new THREE.Vector3();
 const _raycaster = new THREE.Raycaster();
@@ -100,7 +126,10 @@ export class NaptimeSceneController {
   private cribRig: CribRig;
   private kitchenBinRig: KitchenBinRig;
   private miniBinRig: MiniBinRig;
+  private rollingCartRig: RollingCartRig;
   private diaperMeshes = new Map<number, THREE.Group>();
+  private plankRigs = new Map<number, CreakingPlankRig>();
+  private toyRigs = new Map<number, SqueakyToyRig>();
 
   private particlePool: ParticleSlot[] = [];
   private ripplePool: RippleSlot[] = [];
@@ -108,6 +137,9 @@ export class NaptimeSceneController {
   private keysHeld = new Set<string>();
   private justPressed = new Set<string>();
   private pointerMoveTarget: { x: number; z: number } | null = null;
+  private virtualMoveX = 0;
+  private virtualMoveZ = 0;
+  private virtualTiptoe = false;
 
   // Game State
   private screen: GameScreenState = 'title';
@@ -117,22 +149,37 @@ export class NaptimeSceneController {
 
   private dadX = DAD_SPAWN_POS.x;
   private dadZ = DAD_SPAWN_POS.z;
-  private dadFacing = 0; // radians Y
+  private dadFacing = 0;
   private walkPhase = 0;
   private dadSquash = 0;
   private dadSpeedNow = 0;
 
   private floorDiapers: DiaperItem[] = [];
-  private carriedDiapers = 0;
+  private creakingPlanks: CreakingPlank[] = [];
+  private squeakyToys: SqueakyToy[] = [];
+  private carriedDiapers = 0; // total carried weight slots
+  private carriedKinds: DiaperKind[] = [];
   private miniBinStored = 0;
   private carryingMiniBin = false;
-  private totalDiapersInNap = 4;
+
+  private rollingCartStored = 0;
+  private pushingCart = false;
+  private cartX = ROLLING_CART_DOCK_POS.x;
+  private cartZ = ROLLING_CART_DOCK_POS.z;
+  private cartFacing = 0;
+
+  private pacifierCharges = 0;
+  private hushTimer = 0;
+  private blockedBlowoutTimer = 0;
+
+  private totalDiapersInNap = 4; // total weight in nap
+  private blowoutInNap = 0;
   private binnedThisNap = 0;
   private starsEarnedThisNap = 0;
 
-  private timeRemaining = 46;
-  private totalNapTime = 46;
-  private wakeMeter = 0; // 0..100
+  private timeRemaining = 44;
+  private totalNapTime = 44;
+  private wakeMeter = 0;
   private simTime = 0;
   private hitstopTimer = 0;
   private trauma = 0;
@@ -179,6 +226,7 @@ export class NaptimeSceneController {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -193,7 +241,9 @@ export class NaptimeSceneController {
     this.scene.environmentIntensity = 0.45;
     pmremGenerator.dispose();
 
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 80);
+    const aspect = width / height;
+    const initFov = aspect < 1 ? Math.min(62, 42 + (1 - aspect) * 34) : 42;
+    this.camera = new THREE.PerspectiveCamera(initFov, aspect, 0.2, 80);
     this.camera.position.set(0.5, 9.8, 10.2);
     this.camera.lookAt(0, 0.4, -0.5);
 
@@ -212,6 +262,10 @@ export class NaptimeSceneController {
     this.miniBinRig = createBathroomMiniBin(this.textures.contactShadow);
     this.miniBinRig.group.visible = false;
     this.scene.add(this.miniBinRig.group);
+
+    this.rollingCartRig = createRollingCart(this.textures.contactShadow);
+    this.rollingCartRig.group.visible = false;
+    this.scene.add(this.rollingCartRig.group);
 
     this.dadRig = createDadModel(this.textures.contactShadow);
     this.dadRig.group.position.set(this.dadX, 0, this.dadZ);
@@ -234,11 +288,9 @@ export class NaptimeSceneController {
   }
 
   private setupLighting(): void {
-    // Cool-lavender/warm-umber HemisphereLight
     const hemi = new THREE.HemisphereLight(0xe4edf7, 0xb5a088, 0.56);
     this.scene.add(hemi);
 
-    // Warm morning directional key light (single shadow caster)
     const keyLight = new THREE.DirectionalLight(0xffe9cc, 1.05);
     keyLight.position.set(7.5, 13.5, 8.5);
     keyLight.castShadow = !this.isSoftwareGl;
@@ -254,12 +306,10 @@ export class NaptimeSceneController {
     keyLight.shadow.normalBias = 0.02;
     this.scene.add(keyLight);
 
-    // Subtle cool rim fill from opposite corner
     const rimLight = new THREE.DirectionalLight(0xcddbee, 0.32);
     rimLight.position.set(-8, 7, -6);
     this.scene.add(rimLight);
 
-    // Cozy warm nightlight pool in Nursery (unshadowed PointLight)
     const nightLight = new THREE.PointLight(0xffcb85, 0.9, 6.5, 2);
     nightLight.position.set(-6.1, 0.75, -3.9);
     this.scene.add(nightLight);
@@ -271,7 +321,7 @@ export class NaptimeSceneController {
       color: 0xb7d1be,
       roughness: 0.5,
     });
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 28; i++) {
       const mesh = new THREE.Mesh(pGeo, pMat.clone());
       mesh.visible = false;
       this.scene.add(mesh);
@@ -287,7 +337,7 @@ export class NaptimeSceneController {
     }
 
     const rGeo = new THREE.RingGeometry(0.28, 0.34, 28);
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 10; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: 0xc29e88,
         transparent: true,
@@ -336,7 +386,12 @@ export class NaptimeSceneController {
     }
   }
 
-  private spawnRipple(x: number, z: number, strength: number): void {
+  private spawnRipple(
+    x: number,
+    z: number,
+    strength: number,
+    customHex?: number,
+  ): void {
     for (const slot of this.ripplePool) {
       if (slot.active) continue;
       slot.active = true;
@@ -346,7 +401,7 @@ export class NaptimeSceneController {
       slot.mesh.position.set(x, 0.03, z);
       slot.mesh.scale.setScalar(0.5);
       (slot.mesh.material as THREE.MeshBasicMaterial).color.setHex(
-        strength > 0.55 ? 0xd98a73 : 0xb8a997,
+        customHex ?? (strength > 0.55 ? 0xd98a73 : 0xb8a997),
       );
       slot.mesh.visible = true;
       break;
@@ -355,7 +410,8 @@ export class NaptimeSceneController {
 
   private spawnDemoTitleDiapers(): void {
     this.clearFloorDiaperMeshes();
-    this.floorDiapers = generateDiapersForNap(4, () => 0.45);
+    this.clearHazardMeshes();
+    this.floorDiapers = generateDiapersForNap(5, () => 0.45);
     this.syncDiaperMeshes();
   }
 
@@ -364,6 +420,34 @@ export class NaptimeSceneController {
       this.scene.remove(mesh);
     }
     this.diaperMeshes.clear();
+  }
+
+  private clearHazardMeshes(): void {
+    for (const rig of this.plankRigs.values()) {
+      this.scene.remove(rig.group);
+    }
+    this.plankRigs.clear();
+    for (const rig of this.toyRigs.values()) {
+      this.scene.remove(rig.group);
+    }
+    this.toyRigs.clear();
+  }
+
+  private syncHazardMeshes(): void {
+    this.clearHazardMeshes();
+    for (const p of this.creakingPlanks) {
+      const rig = createCreakingPlankMesh(p.halfW, p.halfD);
+      rig.group.position.set(p.x, 0, p.z);
+      this.scene.add(rig.group);
+      this.plankRigs.set(p.id, rig);
+    }
+    for (const t of this.squeakyToys) {
+      const rig = createSqueakyToyMesh(t.variant, this.textures.contactShadow);
+      rig.group.position.set(t.x, 0, t.z);
+      rig.group.rotation.y = t.rotationY;
+      this.scene.add(rig.group);
+      this.toyRigs.set(t.id, rig);
+    }
   }
 
   private syncDiaperMeshes(): void {
@@ -376,6 +460,7 @@ export class NaptimeSceneController {
           d.tintIndex,
           this.textures.contactShadow,
           true,
+          d.kind,
         );
         this.scene.add(mesh);
         this.diaperMeshes.set(d.id, mesh);
@@ -401,8 +486,13 @@ export class NaptimeSceneController {
 
   private syncDadCarryVisuals(): void {
     for (let i = 0; i < this.dadRig.carriedDiapers.length; i++) {
-      this.dadRig.carriedDiapers[i].visible =
-        !this.carryingMiniBin && i < this.carriedDiapers;
+      const dMesh = this.dadRig.carriedDiapers[i];
+      const show = !this.carryingMiniBin && i < this.carriedKinds.length;
+      dMesh.visible = show;
+      if (show) {
+        const s = this.carriedKinds[i] === 'blowout' ? 1.2 : 1.0;
+        dMesh.scale.setScalar(s);
+      }
     }
 
     this.dadRig.carriedMiniBin.visible = this.carryingMiniBin;
@@ -417,6 +507,75 @@ export class NaptimeSceneController {
       this.miniBinRig.fillMeshes[i].visible =
         miniBinPurchased && !this.carryingMiniBin && i < this.miniBinStored;
     }
+
+    const cartPurchased = hasRollingCartUpgrade(this.upgrades);
+    this.rollingCartRig.group.visible = cartPurchased;
+    this.rollingCartRig.dockPad.visible = cartPurchased && !this.pushingCart;
+    this.rollingCartRig.group.position.set(this.cartX, 0, this.cartZ);
+    this.rollingCartRig.group.rotation.y = this.cartFacing;
+    for (let i = 0; i < this.rollingCartRig.fillMeshes.length; i++) {
+      this.rollingCartRig.fillMeshes[i].visible =
+        cartPurchased && i < this.rollingCartStored;
+    }
+  }
+
+  public setVirtualInput(x: number, z: number, tiptoe: boolean): void {
+    this.virtualMoveX = x;
+    this.virtualMoveZ = z;
+    this.virtualTiptoe = tiptoe;
+    if (Math.hypot(x, z) > 0.05) {
+      this.pointerMoveTarget = null;
+    }
+  }
+
+  public triggerContextAction(): void {
+    if (this.screen !== 'playing' || this.pendingEndResult) return;
+
+    const dadPos = { x: this.dadX, z: this.dadZ };
+    const cartPurchased = hasRollingCartUpgrade(this.upgrades);
+    const miniBinPurchased = hasMiniBinUpgrade(this.upgrades);
+    const nearCart =
+      cartPurchased &&
+      distanceBetween(dadPos, { x: this.cartX, z: this.cartZ }) <=
+        ROLLING_CART_RADIUS + 0.3;
+    const nearMiniBin =
+      miniBinPurchased &&
+      !this.carryingMiniBin &&
+      this.miniBinStored > 0 &&
+      distanceBetween(dadPos, BATHROOM_BIN_DOCK_POS) <=
+        BATHROOM_BIN_RADIUS + 0.25;
+
+    if (this.pushingCart || nearCart || nearMiniBin) {
+      this.justPressed.add('KeyE');
+      return;
+    }
+    if (this.upgrades.kick > 0) {
+      this.justPressed.add('Space');
+      return;
+    }
+    if (this.pacifierCharges > 0 && this.wakeMeter > 5) {
+      this.triggerPacifierSoothe();
+    }
+  }
+
+  public triggerPacifierSoothe(): boolean {
+    if (this.screen !== 'playing' || this.pendingEndResult) return false;
+    const res = applyPacifierSoothe({
+      wakeMeter: this.wakeMeter,
+      chargesRemaining: this.pacifierCharges,
+      upgrades: this.upgrades,
+    });
+    if (!res.used) return false;
+
+    this.wakeMeter = res.newWakeMeter;
+    this.pacifierCharges = res.newCharges;
+    this.hushTimer = Math.max(this.hushTimer, res.hushDuration);
+    this.dadSquash = 0.22;
+    audioEngine.playPacifierSoothe();
+    this.spawnParticles(CRIB_POS.x, 0.95, CRIB_POS.z, 14, 0xc3d6c4);
+    this.spawnRipple(CRIB_POS.x, CRIB_POS.z, 0.85, 0x8ea894);
+    this.pushHudSnapshot(true);
+    return true;
   }
 
   public startNap(resetLevelToCurrent = true): void {
@@ -428,6 +587,9 @@ export class NaptimeSceneController {
     this.keysHeld.clear();
     this.justPressed.clear();
     this.pointerMoveTarget = null;
+    this.virtualMoveX = 0;
+    this.virtualMoveZ = 0;
+    this.virtualTiptoe = false;
     this.pendingEndResult = null;
     this.endBeatTimer = 0;
 
@@ -438,8 +600,19 @@ export class NaptimeSceneController {
     this.dadRig.group.position.set(this.dadX, 0, this.dadZ);
 
     this.carriedDiapers = 0;
+    this.carriedKinds = [];
     this.miniBinStored = 0;
     this.carryingMiniBin = false;
+    this.rollingCartStored = 0;
+    this.pushingCart = false;
+    this.cartX = ROLLING_CART_DOCK_POS.x;
+    this.cartZ = ROLLING_CART_DOCK_POS.z;
+    this.cartFacing = 0;
+
+    this.pacifierCharges = getPacifierStats(this.upgrades).maxCharges;
+    this.hushTimer = 0;
+    this.blockedBlowoutTimer = 0;
+
     this.binnedThisNap = 0;
     this.starsEarnedThisNap = 0;
     this.wakeMeter = 0;
@@ -451,7 +624,18 @@ export class NaptimeSceneController {
 
     this.clearFloorDiaperMeshes();
     this.floorDiapers = generateDiapersForNap(this.napLevel);
-    this.totalDiapersInNap = this.floorDiapers.length;
+    this.totalDiapersInNap = this.floorDiapers.reduce(
+      (sum, d) => sum + d.weight,
+      0,
+    );
+    this.blowoutInNap = this.floorDiapers.filter(
+      (d) => d.kind === 'blowout',
+    ).length;
+
+    this.creakingPlanks = generateCreakingPlanks(this.napLevel);
+    this.squeakyToys = generateSqueakyToys(this.napLevel);
+
+    this.syncHazardMeshes();
     this.syncDiaperMeshes();
     this.syncDadCarryVisuals();
     this.pushHudSnapshot(true);
@@ -478,6 +662,8 @@ export class NaptimeSceneController {
     document.body.dataset.state = 'paused';
     this.keysHeld.clear();
     this.justPressed.clear();
+    this.virtualMoveX = 0;
+    this.virtualMoveZ = 0;
     this.pushHudSnapshot(true);
   }
 
@@ -496,12 +682,19 @@ export class NaptimeSceneController {
     document.body.dataset.state = 'title';
     this.keysHeld.clear();
     this.justPressed.clear();
+    this.virtualMoveX = 0;
+    this.virtualMoveZ = 0;
     this.pendingEndResult = null;
     this.dadX = DAD_SPAWN_POS.x;
     this.dadZ = DAD_SPAWN_POS.z;
     this.carriedDiapers = 0;
+    this.carriedKinds = [];
     this.carryingMiniBin = false;
     this.miniBinStored = 0;
+    this.pushingCart = false;
+    this.rollingCartStored = 0;
+    this.cartX = ROLLING_CART_DOCK_POS.x;
+    this.cartZ = ROLLING_CART_DOCK_POS.z;
     this.spawnDemoTitleDiapers();
     this.syncDadCarryVisuals();
     this.pushHudSnapshot(true);
@@ -533,7 +726,10 @@ export class NaptimeSceneController {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onWindowBlur);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
-    this.renderer.domElement.addEventListener('pointerdown', this.onCanvasPointerDown);
+    this.renderer.domElement.addEventListener(
+      'pointerdown',
+      this.onCanvasPointerDown,
+    );
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
@@ -578,6 +774,8 @@ export class NaptimeSceneController {
       this.toggleMute();
     } else if (code === 'KeyR' && this.screen === 'playing') {
       this.retrySameNap();
+    } else if (code === 'KeyQ' && this.screen === 'playing') {
+      this.triggerPacifierSoothe();
     }
   };
 
@@ -589,6 +787,8 @@ export class NaptimeSceneController {
     this.keysHeld.clear();
     this.justPressed.clear();
     this.pointerMoveTarget = null;
+    this.virtualMoveX = 0;
+    this.virtualMoveZ = 0;
   };
 
   private onVisibilityChange = (): void => {
@@ -596,6 +796,8 @@ export class NaptimeSceneController {
       this.keysHeld.clear();
       this.justPressed.clear();
       this.pointerMoveTarget = null;
+      this.virtualMoveX = 0;
+      this.virtualMoveZ = 0;
     }
   };
 
@@ -615,7 +817,9 @@ export class NaptimeSceneController {
     if (this.disposed) return;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
-    this.camera.aspect = width / height;
+    const aspect = width / height;
+    this.camera.aspect = aspect;
+    this.camera.fov = aspect < 1 ? Math.min(62, 42 + (1 - aspect) * 34) : 42;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(
@@ -645,7 +849,9 @@ export class NaptimeSceneController {
         if (sync) gl.deleteSync(sync);
         return;
       }
-      const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
+      const state = sync
+        ? gl.getSyncParameter(sync, gl.SYNC_STATUS)
+        : gl.SIGNALED;
       if (state === gl.UNSIGNALED) {
         this.frameId = window.setTimeout(poll, 5);
       } else {
@@ -661,7 +867,10 @@ export class NaptimeSceneController {
     const now = performance.now();
     const rawDt = (now - this.lastTimestamp) / 1000;
     this.lastTimestamp = now;
-    let remainingDt = Math.min(Math.max(rawDt, 0.001), this.isSoftwareGl ? 0.25 : 0.05);
+    let remainingDt = Math.min(
+      Math.max(rawDt, 0.001),
+      this.isSoftwareGl ? 0.25 : 0.05,
+    );
 
     while (remainingDt > 0.0001) {
       const step = Math.min(remainingDt, 0.05);
@@ -677,16 +886,13 @@ export class NaptimeSceneController {
   private updateScene(dt: number, nowMs: number): void {
     this.simTime += dt;
 
-    // Gentle ambient crib animation (always active on title & play)
     this.cribRig.mobileSpinner.rotation.y += dt * 0.45;
     const breathe = 1 + Math.sin(this.simTime * 2.1) * 0.035;
     this.cribRig.babyGroup.scale.set(1, breathe, 1);
 
-    // Update particles & noise ripples even during hitstop/title
     this.updateParticlesAndRipples(dt);
 
     if (this.screen === 'title') {
-      // Frame the crib, Dad, and kitchen bin in the right/center negative-space split
       const panAngle = this.simTime * 0.16;
       _camTargetPos.set(
         -2.4 + Math.sin(panAngle) * 1.8,
@@ -698,7 +904,6 @@ export class NaptimeSceneController {
       this.camera.position.lerp(_camTargetPos, damp);
       this.camera.lookAt(_camLookTarget);
 
-      // Gentle idle sway for Dad on title
       this.dadRig.bodyGroup.position.y = Math.sin(this.simTime * 2.4) * 0.02;
       return;
     }
@@ -707,7 +912,6 @@ export class NaptimeSceneController {
       return;
     }
 
-    // Handle brief 0.45s dramatic beat before showing Game Over / Victory modal
     if (this.pendingEndResult) {
       this.endBeatTimer -= dt;
       this.updateCameraFollow(dt);
@@ -733,14 +937,20 @@ export class NaptimeSceneController {
   }
 
   private stepGameplay(dt: number, nowMs: number): void {
-    // 1. Timer countdown
+    // 1. Timer & transient timers
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    if (this.hushTimer > 0) {
+      this.hushTimer = Math.max(0, this.hushTimer - dt);
+    }
+    if (this.blockedBlowoutTimer > 0) {
+      this.blockedBlowoutTimer = Math.max(0, this.blockedBlowoutTimer - dt);
+    }
     if (this.timeRemaining <= 0) {
       this.triggerEndRun(false, 'timeout');
       return;
     }
 
-    // 2. Read directional movement
+    // 2. Read directional movement (Keyboard > Virtual Joystick > Floor Tap)
     let moveX = 0;
     let moveZ = 0;
     if (this.keysHeld.has('KeyW') || this.keysHeld.has('ArrowUp')) moveZ -= 1;
@@ -748,7 +958,11 @@ export class NaptimeSceneController {
     if (this.keysHeld.has('KeyA') || this.keysHeld.has('ArrowLeft')) moveX -= 1;
     if (this.keysHeld.has('KeyD') || this.keysHeld.has('ArrowRight')) moveX += 1;
 
-    if (moveX === 0 && moveZ === 0 && this.pointerMoveTarget) {
+    const usingKeyboardMove = moveX !== 0 || moveZ !== 0;
+    if (!usingKeyboardMove && Math.hypot(this.virtualMoveX, this.virtualMoveZ) > 0.05) {
+      moveX = this.virtualMoveX;
+      moveZ = this.virtualMoveZ;
+    } else if (!usingKeyboardMove && this.pointerMoveTarget) {
       const dx = this.pointerMoveTarget.x - this.dadX;
       const dz = this.pointerMoveTarget.z - this.dadZ;
       const d = Math.hypot(dx, dz);
@@ -760,10 +974,19 @@ export class NaptimeSceneController {
       }
     }
 
-    const isTiptoeing =
+    const shiftTiptoe =
       this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight');
+    const isTiptoeing =
+      shiftTiptoe ||
+      (!usingKeyboardMove &&
+        Math.hypot(this.virtualMoveX, this.virtualMoveZ) > 0.05 &&
+        this.virtualTiptoe);
+
     const baseSpeed = getMoveSpeed(this.upgrades);
-    const maxSpeed = isTiptoeing ? baseSpeed * 0.56 : baseSpeed;
+    const cartMult = this.pushingCart
+      ? getRollingCartSpeedFactor(this.upgrades)
+      : 1;
+    const maxSpeed = (isTiptoeing ? baseSpeed * 0.56 : baseSpeed) * cartMult;
 
     const inputLen = Math.hypot(moveX, moveZ);
     if (inputLen > 0.01) {
@@ -793,13 +1016,34 @@ export class NaptimeSceneController {
       this.dadSpeedNow = THREE.MathUtils.damp(this.dadSpeedNow, 0, 14, dt);
     }
 
-    // 3. Noise accumulation & baby stir decay
+    // Update Rolling Cart follow position when pushing
+    if (this.pushingCart) {
+      const desiredCartX = this.dadX + Math.sin(this.dadFacing) * 0.78;
+      const desiredCartZ = this.dadZ + Math.cos(this.dadFacing) * 0.78;
+      const cartRes = resolveCircleAgainstAABBs(
+        desiredCartX,
+        desiredCartZ,
+        0.38,
+      );
+      this.cartX = THREE.MathUtils.damp(this.cartX, cartRes.x, 16, dt);
+      this.cartZ = THREE.MathUtils.damp(this.cartZ, cartRes.z, 16, dt);
+      this.cartFacing = this.dadFacing;
+      this.rollingCartRig.group.position.set(this.cartX, 0, this.cartZ);
+      this.rollingCartRig.group.rotation.y = this.cartFacing;
+      for (const w of this.rollingCartRig.wheels) {
+        w.rotation.x += this.dadSpeedNow * dt * 11;
+      }
+    }
+
+    // 3. Noise accumulation & floor hazards
+    const hushActive = this.hushTimer > 0;
     const noiseRate = calculateNoiseRate({
       speed: this.dadSpeedNow,
       baseSpeed,
       dadPos: { x: this.dadX, z: this.dadZ },
       isTiptoeing,
       upgrades: this.upgrades,
+      hushActive,
     });
 
     if (noiseRate > 0.5) {
@@ -814,8 +1058,70 @@ export class NaptimeSceneController {
         audioEngine.playBabyStirWarning();
       }
     } else {
-      // Baby settles back down softly when quiet
-      this.wakeMeter = Math.max(0, this.wakeMeter - 9.5 * dt);
+      this.wakeMeter = Math.max(0, this.wakeMeter - (hushActive ? 16 : 9.5) * dt);
+    }
+
+    const dadPos = { x: this.dadX, z: this.dadZ };
+
+    // Creaking Floorboards (Nap 4+) — silent when tiptoeing!
+    for (const plank of this.creakingPlanks) {
+      if (plank.cooldown > 0) plank.cooldown = Math.max(0, plank.cooldown - dt);
+      if (plank.flashTimer > 0) {
+        plank.flashTimer = Math.max(0, plank.flashTimer - dt);
+      }
+      if (
+        checkCreakingPlankTrigger(dadPos, plank, isTiptoeing, this.dadSpeedNow)
+      ) {
+        plank.cooldown = 1.35;
+        plank.flashTimer = 0.65;
+        const burst = calculateHazardNoiseBurst(
+          plank,
+          12.5,
+          this.upgrades,
+          hushActive,
+        );
+        this.wakeMeter = Math.min(100, this.wakeMeter + burst);
+        this.trauma = Math.min(1, this.trauma + 0.14);
+        audioEngine.playFloorboardCreak();
+        this.spawnParticles(plank.x, 0.08, plank.z, 5, 0xd8a566);
+        this.spawnRipple(plank.x, plank.z, 0.85, 0xd4745c);
+      }
+
+      const rig = this.plankRigs.get(plank.id);
+      if (rig) {
+        const tintHex = plank.flashTimer > 0 ? 0xd98055 : rig.baseColor;
+        for (const m of rig.planks) {
+          (m.material as THREE.MeshStandardMaterial).color.setHex(tintHex);
+        }
+      }
+    }
+
+    // Squeaky Toys (Nap 5+) — squeak even while tiptoeing!
+    for (const toy of this.squeakyToys) {
+      if (toy.cooldown > 0) toy.cooldown = Math.max(0, toy.cooldown - dt);
+      if (toy.squash > 0) toy.squash = Math.max(0, toy.squash - dt * 3.8);
+      if (checkSqueakyToyTrigger(dadPos, toy, this.dadSpeedNow)) {
+        toy.cooldown = 1.6;
+        toy.squash = 0.55;
+        const burst = calculateHazardNoiseBurst(
+          toy,
+          16.5,
+          this.upgrades,
+          hushActive,
+        );
+        this.wakeMeter = Math.min(100, this.wakeMeter + burst);
+        this.trauma = Math.min(1, this.trauma + 0.22);
+        audioEngine.playSqueakyToy();
+        this.spawnParticles(toy.x, 0.22, toy.z, 7, 0xf2cd6d);
+        this.spawnRipple(toy.x, toy.z, 1.0, 0xd97543);
+      }
+
+      const tRig = this.toyRigs.get(toy.id);
+      if (tRig) {
+        const sy = 1 - toy.squash * 0.42;
+        const sxz = 1 + toy.squash * 0.28;
+        tRig.bodyGroup.scale.set(sxz, sy, sxz);
+      }
     }
 
     if (this.wakeMeter >= 100) {
@@ -823,33 +1129,58 @@ export class NaptimeSceneController {
       return;
     }
 
-    // 4. Floor Diaper physics + Pickup / Kick interactions
+    // 4. Floor Diaper physics + Pickup / Kick / Cart Auto-Scoop
     const carryCap = getCarryCapacity(this.upgrades);
+    const miniBinCap = getMiniBinCapacity(this.upgrades);
+    const miniBinPurchased = hasMiniBinUpgrade(this.upgrades);
+    const cartPurchased = hasRollingCartUpgrade(this.upgrades);
+    const cartCap = getRollingCartCapacity(this.upgrades);
+
+    // Build curved-kick eligible receptacles
+    const curvedStrength = getCurvedKickStrength(this.upgrades);
+    const curvedTargets: Vec2[] = [KITCHEN_BIN_POS];
+    if (miniBinPurchased && !this.carryingMiniBin && this.miniBinStored < miniBinCap) {
+      curvedTargets.push(BATHROOM_BIN_DOCK_POS);
+    }
+    if (cartPurchased && !this.pushingCart && this.rollingCartStored < cartCap) {
+      curvedTargets.push({ x: this.cartX, z: this.cartZ });
+    }
+
     const spaceKickPressed = this.justPressed.has('Space');
-    const dadPos = { x: this.dadX, z: this.dadZ };
     const forwardX = Math.sin(this.dadFacing);
     const forwardZ = Math.cos(this.dadFacing);
 
     for (let i = this.floorDiapers.length - 1; i >= 0; i--) {
       const diaper = this.floorDiapers[i];
-      stepDiaperPhysics(diaper, dt);
+      stepDiaperPhysics(
+        diaper,
+        dt,
+        APARTMENT_OBSTACLES,
+        curvedTargets,
+        curvedStrength,
+      );
 
-      // Did a kicked sliding diaper land straight into the Kitchen Bin?
+      // Kicked diaper landed straight into Kitchen Bin?
       if (distanceBetween(diaper, KITCHEN_BIN_POS) <= KITCHEN_BIN_RADIUS - 0.15) {
         this.floorDiapers.splice(i, 1);
-        this.scoreDepositedDiapers(1, KITCHEN_BIN_POS.x, KITCHEN_BIN_POS.z);
+        this.scoreDepositedDiapers(
+          diaper.weight,
+          KITCHEN_BIN_POS.x,
+          KITCHEN_BIN_POS.z,
+        );
         continue;
       }
 
-      // Did a kicked diaper slide into the docked Bathroom Mini-Bin?
+      // Kicked diaper slid into docked Bathroom Mini-Bin?
       if (
-        hasMiniBinUpgrade(this.upgrades) &&
+        miniBinPurchased &&
         !this.carryingMiniBin &&
-        this.miniBinStored < MINI_BIN_CAPACITY &&
-        distanceBetween(diaper, BATHROOM_BIN_DOCK_POS) <= BATHROOM_BIN_RADIUS - 0.15
+        this.miniBinStored + diaper.weight <= miniBinCap &&
+        distanceBetween(diaper, BATHROOM_BIN_DOCK_POS) <=
+          BATHROOM_BIN_RADIUS - 0.15
       ) {
         this.floorDiapers.splice(i, 1);
-        this.miniBinStored += 1;
+        this.miniBinStored += diaper.weight;
         this.syncDadCarryVisuals();
         audioEngine.playPickup();
         this.spawnParticles(
@@ -862,7 +1193,27 @@ export class NaptimeSceneController {
         continue;
       }
 
-      // Kick check (Space or auto-kick as you walk when arms are full!)
+      // Rolling Cart scoops floor diapers straight in when pushed (or kicked into docked cart)!
+      const cartDist = distanceBetween(diaper, { x: this.cartX, z: this.cartZ });
+      if (
+        cartPurchased &&
+        this.rollingCartStored + diaper.weight <= cartCap &&
+        ((this.pushingCart &&
+          (cartDist <= 0.92 || distanceBetween(dadPos, diaper) <= 0.85)) ||
+          (!this.pushingCart &&
+            Math.hypot(diaper.vx, diaper.vz) > 0.8 &&
+            cartDist <= ROLLING_CART_RADIUS - 0.2))
+      ) {
+        this.floorDiapers.splice(i, 1);
+        this.rollingCartStored += diaper.weight;
+        this.dadSquash = 0.18;
+        this.syncDadCarryVisuals();
+        audioEngine.playPickup();
+        this.spawnParticles(this.cartX, 0.55, this.cartZ, 6, 0x8ea894);
+        continue;
+      }
+
+      // Kick check (Space or auto-kick when arms/containers full!)
       if (
         canKickDiaper(
           dadPos,
@@ -872,9 +1223,9 @@ export class NaptimeSceneController {
           carryCap,
           this.carryingMiniBin,
           spaceKickPressed,
+          this.pushingCart,
         )
       ) {
-        // Kick away from dad or in dad's facing direction
         const toDiaperX = diaper.x - this.dadX;
         const toDiaperZ = diaper.z - this.dadZ;
         const kickDirX =
@@ -897,7 +1248,7 @@ export class NaptimeSceneController {
         continue;
       }
 
-      // Auto-pickup on walk-over
+      // Auto-pickup into Dad's arms
       if (
         canPickupDiaper(
           dadPos,
@@ -905,34 +1256,113 @@ export class NaptimeSceneController {
           this.carriedDiapers,
           carryCap,
           this.carryingMiniBin,
+          this.pushingCart,
         )
       ) {
         this.floorDiapers.splice(i, 1);
-        this.carriedDiapers += 1;
+        this.carriedDiapers += diaper.weight;
+        this.carriedKinds.push(diaper.kind);
         this.dadSquash = 0.28;
         audioEngine.playPickup();
-        this.spawnParticles(diaper.x, diaper.y + 0.2, diaper.z, 5, 0xb8cbb9);
+        this.spawnParticles(
+          diaper.x,
+          diaper.y + 0.2,
+          diaper.z,
+          5,
+          diaper.kind === 'blowout' ? 0xc8744f : 0xb8cbb9,
+        );
         this.syncDadCarryVisuals();
+      } else if (
+        !this.carryingMiniBin &&
+        !this.pushingCart &&
+        diaper.kind === 'blowout' &&
+        this.carriedDiapers < carryCap &&
+        this.carriedDiapers + diaper.weight > carryCap &&
+        distanceBetween(dadPos, diaper) <= 0.8
+      ) {
+        // Helpful hint when player tries to pick a 2-slot blowout with only 1 arm slot free
+        this.blockedBlowoutTimer = 1.4;
+        audioEngine.playBlockedWarn();
       }
     }
 
     settleDiaperMountain(this.floorDiapers, dt);
 
-    // 5. Bathroom Mini-Bin interaction (auto-drop diapers into it + [E] to pick up whole bin!)
-    const miniBinPurchased = hasMiniBinUpgrade(this.upgrades);
-    if (miniBinPurchased) {
-      if (this.justPressed.has('KeyE')) {
+    // 5. Container [E] Interaction (Rolling Cart & Bathroom Mini-Bin)
+    const ePressed = this.justPressed.has('KeyE');
+    let consumedE = false;
+
+    if (cartPurchased) {
+      const distCart = distanceBetween(dadPos, {
+        x: this.cartX,
+        z: this.cartZ,
+      });
+      const distMini = miniBinPurchased
+        ? distanceBetween(dadPos, BATHROOM_BIN_DOCK_POS)
+        : Infinity;
+
+      if (ePressed && (this.pushingCart || distCart <= distMini)) {
+        const res = tryTogglePushRollingCart({
+          pos: dadPos,
+          cartPos: { x: this.cartX, z: this.cartZ },
+          rollingCartPurchased: cartPurchased,
+          pushingCart: this.pushingCart,
+          carryingMiniBin: this.carryingMiniBin,
+          rollingCartStored: this.rollingCartStored,
+          rollingCartCapacity: cartCap,
+          carriedDiapers: this.carriedDiapers,
+        });
+        if (res.toggled) {
+          consumedE = true;
+          this.pushingCart = res.newPushingCart;
+          this.rollingCartStored = res.newRollingCartStored;
+          if (res.newCarriedDiapers === 0 && this.carriedDiapers > 0) {
+            this.carriedKinds = [];
+          }
+          this.carriedDiapers = res.newCarriedDiapers;
+          this.dadSquash = 0.25;
+          audioEngine.playCartLatch(this.pushingCart);
+          this.spawnParticles(this.cartX, 0.55, this.cartZ, 6, 0x8ea894);
+          this.syncDadCarryVisuals();
+        }
+      } else if (!this.pushingCart && this.carriedDiapers > 0) {
+        const depCart = tryDepositToRollingCart({
+          pos: dadPos,
+          cartPos: { x: this.cartX, z: this.cartZ },
+          rollingCartPurchased: cartPurchased,
+          pushingCart: this.pushingCart,
+          carriedDiapers: this.carriedDiapers,
+          rollingCartStored: this.rollingCartStored,
+          rollingCartCapacity: cartCap,
+        });
+        if (depCart.storedNow > 0) {
+          this.carriedDiapers = depCart.newCarried;
+          if (this.carriedDiapers === 0) this.carriedKinds = [];
+          this.rollingCartStored = depCart.newRollingCartStored;
+          this.dadSquash = 0.22;
+          audioEngine.playPickup();
+          this.spawnParticles(this.cartX, 0.55, this.cartZ, 6, 0x8ea894);
+          this.syncDadCarryVisuals();
+        }
+      }
+    }
+
+    if (miniBinPurchased && !this.pushingCart) {
+      if (ePressed && !consumedE) {
         const pickRes = tryPickupWholeMiniBin({
           pos: dadPos,
           miniBinPurchased,
           carryingMiniBin: this.carryingMiniBin,
           miniBinStored: this.miniBinStored,
           carriedDiapers: this.carriedDiapers,
+          miniBinCapacity: miniBinCap,
+          pushingCart: this.pushingCart,
         });
         if (pickRes.pickedUp) {
           this.carryingMiniBin = pickRes.newCarryingMiniBin;
           this.miniBinStored = pickRes.newMiniBinStored;
           this.carriedDiapers = pickRes.newCarriedDiapers;
+          if (this.carriedDiapers === 0) this.carriedKinds = [];
           this.dadSquash = 0.35;
           audioEngine.playMiniBinPickup();
           this.spawnParticles(
@@ -951,9 +1381,11 @@ export class NaptimeSceneController {
           carryingMiniBin: this.carryingMiniBin,
           carriedDiapers: this.carriedDiapers,
           miniBinStored: this.miniBinStored,
+          miniBinCapacity: miniBinCap,
         });
         if (storeRes.storedNow > 0) {
           this.carriedDiapers = storeRes.newCarried;
+          if (this.carriedDiapers === 0) this.carriedKinds = [];
           this.miniBinStored = storeRes.newMiniBinStored;
           this.dadSquash = 0.25;
           audioEngine.playPickup();
@@ -975,11 +1407,22 @@ export class NaptimeSceneController {
       carriedDiapers: this.carriedDiapers,
       carryingMiniBin: this.carryingMiniBin,
       miniBinStored: this.miniBinStored,
+      pushingCart: this.pushingCart,
+      rollingCartStored: this.rollingCartStored,
     });
     if (kitchenRes.deposited > 0) {
+      const wasPushingCart = this.pushingCart;
       this.carriedDiapers = kitchenRes.newCarried;
+      this.carriedKinds = [];
       this.carryingMiniBin = kitchenRes.newCarryingMiniBin;
       this.miniBinStored = kitchenRes.newMiniBinStored;
+      this.pushingCart = kitchenRes.newPushingCart;
+      this.rollingCartStored = kitchenRes.newRollingCartStored;
+      if (wasPushingCart) {
+        this.cartX = ROLLING_CART_DOCK_POS.x;
+        this.cartZ = ROLLING_CART_DOCK_POS.z;
+        this.cartFacing = 0;
+      }
       this.scoreDepositedDiapers(
         kitchenRes.deposited,
         KITCHEN_BIN_POS.x,
@@ -994,13 +1437,14 @@ export class NaptimeSceneController {
         floorDiapersCount: this.floorDiapers.length,
         carriedDiapers: this.carriedDiapers,
         miniBinStored: this.miniBinStored,
+        rollingCartStored: this.rollingCartStored,
       })
     ) {
       this.triggerEndRun(true, 'cleared');
       return;
     }
 
-    // 8. Animate Dad, Kitchen Bin lid, Crib warning glow & Camera
+    // 8. Animate Dad, Kitchen Bin lid, Crib glow & Camera
     this.animateDadAndBins(dt, isTiptoeing);
     this.syncDiaperMeshes();
     this.updateCameraFollow(dt);
@@ -1011,20 +1455,20 @@ export class NaptimeSceneController {
     }
   }
 
-  private scoreDepositedDiapers(count: number, x: number, z: number): void {
+  private scoreDepositedDiapers(weightCount: number, x: number, z: number): void {
     const perDiaper = getDiaperReward(this.napLevel);
-    const comboBonus = count >= 3 ? count * 2 : 0;
-    const gained = count * perDiaper + comboBonus;
+    const comboBonus = weightCount >= 3 ? weightCount * 2 : 0;
+    const gained = weightCount * perDiaper + comboBonus;
     this.stars += gained;
     this.starsEarnedThisNap += gained;
-    this.binnedThisNap += count;
+    this.binnedThisNap += weightCount;
     this.dadSquash = 0.38;
-    if (count >= 3) {
+    if (weightCount >= 3) {
       this.hitstopTimer = 0.05;
       this.trauma = Math.min(1, this.trauma + 0.22);
     }
-    audioEngine.playDeposit(count);
-    this.spawnParticles(x, 0.95, z, Math.min(18, 6 + count * 3), 0x8ea894);
+    audioEngine.playDeposit(weightCount);
+    this.spawnParticles(x, 0.95, z, Math.min(20, 6 + weightCount * 3), 0x8ea894);
     this.pushHudSnapshot(true);
   }
 
@@ -1042,7 +1486,11 @@ export class NaptimeSceneController {
     } else {
       audioEngine.playWakeUp();
       this.trauma = 0.45;
-      this.spawnRipple(this.cribRig.group.position.x, this.cribRig.group.position.z, 1);
+      this.spawnRipple(
+        this.cribRig.group.position.x,
+        this.cribRig.group.position.z,
+        1,
+      );
     }
 
     this.pendingEndResult = {
@@ -1062,14 +1510,18 @@ export class NaptimeSceneController {
     this.dadRig.group.position.set(this.dadX, 0, this.dadZ);
     this.dadRig.group.rotation.y = this.dadFacing;
 
-    // Walk gait synced to distance traveled
     const speedRatio = Math.min(1, this.dadSpeedNow / 3.2);
     const swing = Math.sin(this.walkPhase) * 0.55 * speedRatio;
     this.dadRig.leftLeg.rotation.x = swing;
     this.dadRig.rightLeg.rotation.x = -swing;
 
-    const carryingSomething = this.carriedDiapers > 0 || this.carryingMiniBin;
-    const armRaise = carryingSomething ? -1.05 : -swing * 0.65;
+    const carryingSomething =
+      this.carriedDiapers > 0 || this.carryingMiniBin || this.pushingCart;
+    const armRaise = this.pushingCart
+      ? -0.95
+      : carryingSomething
+        ? -1.05
+        : -swing * 0.65;
     this.dadRig.leftArm.rotation.x = THREE.MathUtils.damp(
       this.dadRig.leftArm.rotation.x,
       armRaise,
@@ -1078,12 +1530,11 @@ export class NaptimeSceneController {
     );
     this.dadRig.rightArm.rotation.x = THREE.MathUtils.damp(
       this.dadRig.rightArm.rotation.x,
-      carryingSomething ? -1.05 : swing * 0.65,
+      carryingSomething ? armRaise : swing * 0.65,
       12,
       dt,
     );
 
-    // Subtle tiptoe lean & bounce
     const targetLean = isTiptoeing ? 0.14 : speedRatio * 0.06;
     this.dadRig.bodyGroup.rotation.x = THREE.MathUtils.damp(
       this.dadRig.bodyGroup.rotation.x,
@@ -1099,7 +1550,6 @@ export class NaptimeSceneController {
     this.dadRig.bodyGroup.position.y =
       Math.abs(Math.sin(this.walkPhase)) * 0.045 * speedRatio;
 
-    // Kitchen Bin lid opens gently when Dad approaches with diapers
     const nearKitchen =
       distanceBetween({ x: this.dadX, z: this.dadZ }, KITCHEN_BIN_POS) <
       KITCHEN_BIN_RADIUS + 0.5;
@@ -1110,12 +1560,16 @@ export class NaptimeSceneController {
       10,
       dt,
     );
-    const ringMat = this.kitchenBinRig.dropRing.material as THREE.MeshBasicMaterial;
+    const ringMat = this.kitchenBinRig.dropRing
+      .material as THREE.MeshBasicMaterial;
     ringMat.opacity = carryingSomething ? 0.72 : 0.26;
 
-    // Nightlight pulses subtly warmer if baby is stirring
-    const glowMat = this.cribRig.nightLightGlow.material as THREE.MeshStandardMaterial;
-    if (this.wakeMeter > 60) {
+    const glowMat = this.cribRig.nightLightGlow
+      .material as THREE.MeshStandardMaterial;
+    if (this.hushTimer > 0) {
+      glowMat.emissive.setHex(0xa8d4b4);
+      glowMat.emissiveIntensity = 1.15;
+    } else if (this.wakeMeter > 60) {
       glowMat.emissive.setHex(0xf2a080);
       glowMat.emissiveIntensity = 1.1 + Math.sin(this.simTime * 6) * 0.25;
     } else {
@@ -1125,14 +1579,21 @@ export class NaptimeSceneController {
   }
 
   private updateCameraFollow(dt: number): void {
-    const camX = this.dadX * 0.62;
-    const camZ = this.dadZ * 0.58 + 9.2;
-    _camTargetPos.set(camX, 8.9, camZ);
+    const portraitBoost = this.camera.aspect < 1 ? 1 - this.camera.aspect : 0;
+    const xFollow = portraitBoost > 0 ? 0.78 : 0.62;
+    const camX = this.dadX * xFollow;
+    const camY = 8.9 + portraitBoost * 3.8;
+    const camZ = this.dadZ * 0.58 + 9.2 + portraitBoost * 2.5;
+    _camTargetPos.set(camX, camY, camZ);
 
     const damp = 1 - Math.exp(-5.2 * dt);
     this.camera.position.lerp(_camTargetPos, damp);
 
-    _camLookTarget.set(this.dadX * 0.55, 0.35, this.dadZ * 0.52 - 0.3);
+    _camLookTarget.set(
+      this.dadX * (portraitBoost > 0 ? 0.74 : 0.55),
+      0.35,
+      this.dadZ * 0.52 - 0.3,
+    );
     this.camera.lookAt(_camLookTarget);
 
     if (this.trauma > 0) {
@@ -1179,12 +1640,29 @@ export class NaptimeSceneController {
     if (!force && this.disposed) return;
     const dadPos = { x: this.dadX, z: this.dadZ };
     const miniBinPurchased = hasMiniBinUpgrade(this.upgrades);
+    const miniBinCapacity = getMiniBinCapacity(this.upgrades);
     const nearMiniBin =
       miniBinPurchased &&
       !this.carryingMiniBin &&
-      distanceBetween(dadPos, BATHROOM_BIN_DOCK_POS) <= BATHROOM_BIN_RADIUS + 0.25;
+      distanceBetween(dadPos, BATHROOM_BIN_DOCK_POS) <=
+        BATHROOM_BIN_RADIUS + 0.25;
+
+    const rollingCartPurchased = hasRollingCartUpgrade(this.upgrades);
+    const rollingCartCapacity = getRollingCartCapacity(this.upgrades);
+    const nearRollingCart =
+      rollingCartPurchased &&
+      !this.pushingCart &&
+      distanceBetween(dadPos, { x: this.cartX, z: this.cartZ }) <=
+        ROLLING_CART_RADIUS + 0.3;
+
     const nearKitchenBin =
       distanceBetween(dadPos, KITCHEN_BIN_POS) <= KITCHEN_BIN_RADIUS + 0.2;
+    const floorWeight = this.floorDiapers.reduce((s, d) => s + d.weight, 0);
+    const pacifierMaxCharges = getPacifierStats(this.upgrades).maxCharges;
+    const isTiptoeing =
+      this.keysHeld.has('ShiftLeft') ||
+      this.keysHeld.has('ShiftRight') ||
+      (this.virtualTiptoe && Math.hypot(this.virtualMoveX, this.virtualMoveZ) > 0.05);
 
     this.callbacks.onHudUpdate({
       screen: this.screen,
@@ -1194,21 +1672,38 @@ export class NaptimeSceneController {
       totalNapTime: this.totalNapTime,
       wakeMeter: Math.round(this.wakeMeter),
       floorDiapers: this.floorDiapers.length,
+      floorDiaperWeight: floorWeight,
       carriedDiapers: this.carriedDiapers,
       carryCapacity: getCarryCapacity(this.upgrades),
       miniBinPurchased,
       miniBinStored: this.miniBinStored,
-      miniBinCapacity: MINI_BIN_CAPACITY,
+      miniBinCapacity,
       carryingMiniBin: this.carryingMiniBin,
+      rollingCartPurchased,
+      rollingCartStored: this.rollingCartStored,
+      rollingCartCapacity,
+      pushingCart: this.pushingCart,
+      nearRollingCart,
+      pacifierUnlocked: pacifierMaxCharges > 0,
+      pacifierCharges: this.pacifierCharges,
+      pacifierMaxCharges,
+      hushRemaining: Math.round(this.hushTimer * 10) / 10,
       totalDiapersLeft:
-        this.floorDiapers.length + this.carriedDiapers + this.miniBinStored,
+        floorWeight +
+        this.carriedDiapers +
+        this.miniBinStored +
+        this.rollingCartStored,
       totalDiapersInNap: this.totalDiapersInNap,
       binnedThisNap: this.binnedThisNap,
       nearMiniBin,
       nearKitchenBin,
       kickUnlocked: this.upgrades.kick > 0,
-      isTiptoeing:
-        this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight'),
+      curvedKickUnlocked: this.upgrades.curvedKick > 0,
+      isTiptoeing,
+      blowoutInNap: this.blowoutInNap,
+      creakPlankCount: this.creakingPlanks.length,
+      squeakyToyCount: this.squeakyToys.length,
+      blockedBlowoutHint: this.blockedBlowoutTimer > 0,
       muted: audioEngine.isMuted(),
     });
   }

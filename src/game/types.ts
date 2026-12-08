@@ -4,7 +4,10 @@ export type UpgradeId =
   | 'carry'
   | 'speed'
   | 'kick'
+  | 'curvedKick'
   | 'miniBin'
+  | 'rollingCart'
+  | 'pacifier'
   | 'quietRugs'
   | 'whiteNoise';
 
@@ -33,8 +36,12 @@ export interface AABB {
   maxZ: number;
 }
 
+export type DiaperKind = 'standard' | 'blowout';
+
 export interface DiaperItem {
   id: number;
+  kind: DiaperKind;
+  weight: number; // 1 for standard, 2 for heavy blowout
   x: number;
   y: number;
   z: number;
@@ -48,6 +55,27 @@ export interface DiaperItem {
   tintIndex: number;
   kickCooldown: number;
   bounceSquash: number;
+}
+
+export interface CreakingPlank {
+  id: number;
+  x: number;
+  z: number;
+  halfW: number;
+  halfD: number;
+  cooldown: number;
+  flashTimer: number;
+}
+
+export interface SqueakyToy {
+  id: number;
+  x: number;
+  z: number;
+  radius: number;
+  rotationY: number;
+  variant: number;
+  cooldown: number;
+  squash: number;
 }
 
 export interface NoiseRippleEvent {
@@ -64,19 +92,34 @@ export interface HudSnapshot {
   totalNapTime: number;
   wakeMeter: number; // 0..100
   floorDiapers: number;
-  carriedDiapers: number;
+  floorDiaperWeight: number;
+  carriedDiapers: number; // carried weight slots
   carryCapacity: number;
   miniBinPurchased: boolean;
   miniBinStored: number;
   miniBinCapacity: number;
   carryingMiniBin: boolean;
-  totalDiapersLeft: number;
+  rollingCartPurchased: boolean;
+  rollingCartStored: number;
+  rollingCartCapacity: number;
+  pushingCart: boolean;
+  nearRollingCart: boolean;
+  pacifierUnlocked: boolean;
+  pacifierCharges: number;
+  pacifierMaxCharges: number;
+  hushRemaining: number;
+  totalDiapersLeft: number; // total weight remaining across floor + arms + containers
   totalDiapersInNap: number;
   binnedThisNap: number;
   nearMiniBin: boolean;
   nearKitchenBin: boolean;
   kickUnlocked: boolean;
+  curvedKickUnlocked: boolean;
   isTiptoeing: boolean;
+  blowoutInNap: number;
+  creakPlankCount: number;
+  squeakyToyCount: number;
+  blockedBlowoutHint: boolean;
   muted: boolean;
 }
 
@@ -101,11 +144,14 @@ export const CRIB_POS: Vec2 = { x: -5.1, z: -3.5 };
 export const CRIB_PILE_POS: Vec2 = { x: -4.25, z: -1.45 };
 export const KITCHEN_BIN_POS: Vec2 = { x: 5.5, z: 2.3 };
 export const BATHROOM_BIN_DOCK_POS: Vec2 = { x: -4.8, z: 3.1 };
+export const ROLLING_CART_DOCK_POS: Vec2 = { x: -0.45, z: 2.45 };
 export const DAD_SPAWN_POS: Vec2 = { x: 0.4, z: 0.6 };
 
 export const MINI_BIN_CAPACITY = 5;
+export const ROLLING_CART_BASE_CAPACITY = 8;
 export const KITCHEN_BIN_RADIUS = 1.25;
 export const BATHROOM_BIN_RADIUS = 1.15;
+export const ROLLING_CART_RADIUS = 1.25;
 export const PICKUP_RADIUS = 0.85;
 export const KICK_TRIGGER_RADIUS = 1.05;
 export const DAD_RADIUS = 0.36;

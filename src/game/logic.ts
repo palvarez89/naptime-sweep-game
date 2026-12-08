@@ -3,14 +3,20 @@ import {
   APARTMENT_BOUNDS,
   BATHROOM_BIN_DOCK_POS,
   BATHROOM_BIN_RADIUS,
+  CreakingPlank,
   CRIB_PILE_POS,
   CRIB_POS,
   DAD_RADIUS,
+  DAD_SPAWN_POS,
   DiaperItem,
   KITCHEN_BIN_POS,
   KITCHEN_BIN_RADIUS,
   MINI_BIN_CAPACITY,
   PICKUP_RADIUS,
+  ROLLING_CART_BASE_CAPACITY,
+  ROLLING_CART_DOCK_POS,
+  ROLLING_CART_RADIUS,
+  SqueakyToy,
   UpgradeDefinition,
   UpgradeId,
   UpgradeLevels,
@@ -22,57 +28,88 @@ export const UPGRADE_CATALOG: UpgradeDefinition[] = [
     id: 'carry',
     name: 'Gentle Arms',
     shortTag: '+1 Carry',
-    description: 'Carry 1 more folded diaper in your arms at a time.',
-    maxLevel: 5,
-    baseCost: 20,
-    costMultiplier: 1.7,
+    description:
+      'Carry 1 more diaper slot in your arms (heavy blowouts take 2 slots).',
+    maxLevel: 7,
+    baseCost: 35,
+    costMultiplier: 1.65,
   },
   {
     id: 'speed',
     name: 'Grip Socks',
-    shortTag: '+20% Speed',
-    description: 'Move faster across hardwood and tile without extra noise.',
-    maxLevel: 5,
-    baseCost: 18,
-    costMultiplier: 1.65,
+    shortTag: '+12% Speed',
+    description: 'Move briskly across hardwood and tile without extra noise.',
+    maxLevel: 8,
+    baseCost: 30,
+    costMultiplier: 1.55,
   },
   {
     id: 'kick',
     name: 'Soft Footwork',
     shortTag: 'Kick Diapers',
     description:
-      'Nudge or press Space to kick floor diapers smoothly toward the bin as you walk.',
-    maxLevel: 3,
-    baseCost: 25,
-    costMultiplier: 1.9,
+      'Nudge or press Space to kick floor diapers smoothly across the floor.',
+    maxLevel: 6,
+    baseCost: 42,
+    costMultiplier: 1.72,
+  },
+  {
+    id: 'curvedKick',
+    name: 'Guided Kick',
+    shortTag: 'Curved Aim',
+    description:
+      'Kicked diapers curve gently around furniture toward the nearest bin.',
+    maxLevel: 5,
+    baseCost: 60,
+    costMultiplier: 1.8,
   },
   {
     id: 'miniBin',
     name: 'Bathroom Mini-Bin',
-    shortTag: 'Holds 5',
+    shortTag: 'Holds 5–9',
     description:
-      'Places a 5-diaper bin in the bathroom. Press E to carry the whole bin to the kitchen at once!',
-    maxLevel: 1,
-    baseCost: 35,
-    costMultiplier: 1,
+      'Places a portable bin in the bathroom. Press E to carry it whole to the kitchen!',
+    maxLevel: 3,
+    baseCost: 65,
+    costMultiplier: 2.35,
+  },
+  {
+    id: 'rollingCart',
+    name: 'Rolling Nursery Cart',
+    shortTag: 'Holds 8+',
+    description:
+      'Docks an 8-slot wheeled cart in the hall. Press E to roll and scoop straight to the kitchen!',
+    maxLevel: 4,
+    baseCost: 130,
+    costMultiplier: 1.9,
+  },
+  {
+    id: 'pacifier',
+    name: 'Pacifier Soothe',
+    shortTag: 'Calm Baby [Q]',
+    description:
+      'Active calm charges (Q or HUD tap) that drop Baby Stir and grant brief hush grace.',
+    maxLevel: 5,
+    baseCost: 70,
+    costMultiplier: 1.85,
   },
   {
     id: 'quietRugs',
     name: 'Plush Felt Pads',
-    shortTag: '-22% Noise',
-    description: 'Softens footsteps and kicks so baby stays deeply asleep.',
-    maxLevel: 4,
-    baseCost: 22,
-    costMultiplier: 1.75,
+    shortTag: '-11% Noise',
+    description: 'Softens footsteps, kicks, and creaks so baby stays asleep.',
+    maxLevel: 8,
+    baseCost: 36,
+    costMultiplier: 1.56,
   },
   {
     id: 'whiteNoise',
     name: 'Lullaby Hum',
-    shortTag: '+10s Nap Time',
+    shortTag: '+6s Nap Time',
     description: 'Extends baby’s nap duration before waking up naturally.',
-    maxLevel: 4,
-    baseCost: 20,
-    costMultiplier: 1.7,
+    maxLevel: 8,
+    baseCost: 32,
+    costMultiplier: 1.56,
   },
 ];
 
@@ -81,15 +118,31 @@ export function createInitialUpgrades(): UpgradeLevels {
     carry: 0,
     speed: 0,
     kick: 0,
+    curvedKick: 0,
     miniBin: 0,
+    rollingCart: 0,
+    pacifier: 0,
     quietRugs: 0,
     whiteNoise: 0,
   };
 }
 
-export function getUpgradeCost(def: UpgradeDefinition, currentLevel: number): number {
+export function getUpgradeCost(
+  def: UpgradeDefinition,
+  currentLevel: number,
+): number {
   if (currentLevel >= def.maxLevel) return Infinity;
   return Math.round(def.baseCost * Math.pow(def.costMultiplier, currentLevel));
+}
+
+export function getTotalMaxUpgradeCost(): number {
+  let total = 0;
+  for (const def of UPGRADE_CATALOG) {
+    for (let lvl = 0; lvl < def.maxLevel; lvl++) {
+      total += getUpgradeCost(def, lvl);
+    }
+  }
+  return total;
 }
 
 export function getCarryCapacity(upgrades: UpgradeLevels): number {
@@ -97,40 +150,116 @@ export function getCarryCapacity(upgrades: UpgradeLevels): number {
 }
 
 export function getMoveSpeed(upgrades: UpgradeLevels): number {
-  return 3.15 * (1 + upgrades.speed * 0.2);
+  return 3.15 * (1 + upgrades.speed * 0.12);
 }
 
 export function getKickSpeed(upgrades: UpgradeLevels): number {
   if (upgrades.kick <= 0) return 0;
-  return 6.8 + (upgrades.kick - 1) * 2.1;
+  return 6.6 + (upgrades.kick - 1) * 1.35;
+}
+
+export function getCurvedKickStrength(upgrades: UpgradeLevels): number {
+  if (upgrades.curvedKick <= 0) return 0;
+  return 1.35 + (upgrades.curvedKick - 1) * 0.65;
 }
 
 export function hasMiniBinUpgrade(upgrades: UpgradeLevels): boolean {
   return upgrades.miniBin >= 1;
 }
 
-export function getNoiseMultiplier(upgrades: UpgradeLevels): number {
-  return Math.pow(0.78, upgrades.quietRugs);
+export function getMiniBinCapacity(upgrades: UpgradeLevels): number {
+  if (upgrades.miniBin <= 0) return 0;
+  return MINI_BIN_CAPACITY + (upgrades.miniBin - 1) * 2; // 5 -> 7 -> 9
 }
 
-export function getNapDuration(napLevel: number, upgrades: UpgradeLevels): number {
-  const base = 46 + Math.min(napLevel - 1, 6) * 4;
-  return base + upgrades.whiteNoise * 10;
+export function hasRollingCartUpgrade(upgrades: UpgradeLevels): boolean {
+  return upgrades.rollingCart >= 1;
+}
+
+export function getRollingCartCapacity(upgrades: UpgradeLevels): number {
+  if (upgrades.rollingCart <= 0) return 0;
+  const bonus = [0, 0, 2, 3, 4][Math.min(4, upgrades.rollingCart)];
+  return ROLLING_CART_BASE_CAPACITY + bonus; // 8 -> 10 -> 11 -> 12
+}
+
+export function getRollingCartSpeedFactor(upgrades: UpgradeLevels): number {
+  if (upgrades.rollingCart <= 0) return 1;
+  return 0.92 + (upgrades.rollingCart - 1) * 0.05; // 0.92 -> 1.07
+}
+
+export function getPacifierStats(upgrades: UpgradeLevels): {
+  maxCharges: number;
+  calmAmount: number;
+  hushDuration: number;
+} {
+  const lvl = upgrades.pacifier;
+  if (lvl <= 0) {
+    return { maxCharges: 0, calmAmount: 0, hushDuration: 0 };
+  }
+  const maxCharges = lvl >= 5 ? 3 : lvl >= 3 ? 2 : 1;
+  const calmAmount = 28 + (lvl - 1) * 4; // 28% -> 44%
+  const hushDuration = 2.5 + (lvl - 1) * 0.4; // 2.5s -> 4.1s
+  return { maxCharges, calmAmount, hushDuration };
+}
+
+export function applyPacifierSoothe(params: {
+  wakeMeter: number;
+  chargesRemaining: number;
+  upgrades: UpgradeLevels;
+}): {
+  used: boolean;
+  newWakeMeter: number;
+  newCharges: number;
+  hushDuration: number;
+} {
+  const { wakeMeter, chargesRemaining, upgrades } = params;
+  const stats = getPacifierStats(upgrades);
+  if (stats.maxCharges <= 0 || chargesRemaining <= 0) {
+    return {
+      used: false,
+      newWakeMeter: wakeMeter,
+      newCharges: chargesRemaining,
+      hushDuration: 0,
+    };
+  }
+  return {
+    used: true,
+    newWakeMeter: Math.max(0, wakeMeter - stats.calmAmount),
+    newCharges: chargesRemaining - 1,
+    hushDuration: stats.hushDuration,
+  };
+}
+
+export function getNoiseMultiplier(upgrades: UpgradeLevels): number {
+  return Math.pow(0.89, upgrades.quietRugs);
+}
+
+export function getNapDuration(
+  napLevel: number,
+  upgrades: UpgradeLevels,
+): number {
+  const base = 44 + Math.min(napLevel - 1, 12) * 3.5;
+  return base + upgrades.whiteNoise * 6;
 }
 
 export function getDiaperCountForNap(napLevel: number): number {
-  // Starts gentle ("there are not many diapers") and ramps smoothly
+  // Starts gentle ("there are not many diapers") and scales smoothly through Nap #25+
   if (napLevel === 1) return 4;
   if (napLevel === 2) return 6;
-  return Math.min(22, 6 + (napLevel - 2) * 3);
+  return Math.min(36, 6 + (napLevel - 2) * 2);
+}
+
+export function getBlowoutCountForNap(napLevel: number): number {
+  if (napLevel <= 3) return 0;
+  return Math.min(11, 1 + Math.floor((napLevel - 4) * 0.55));
 }
 
 export function getDiaperReward(napLevel: number): number {
-  return 6 + Math.floor((napLevel - 1) * 1.5);
+  return 4 + Math.floor((napLevel - 1) * 0.85);
 }
 
 export function getClearBonus(napLevel: number): number {
-  return 14 + (napLevel - 1) * 6;
+  return 10 + (napLevel - 1) * 5;
 }
 
 // Interior partition walls & furniture AABBs (corridors kept >= 2.4m wide)
@@ -191,7 +320,6 @@ export function resolveCircleAgainstAABBs(
           nx += (dx / dist) * overlap;
           nz += (dz / dist) * overlap;
         } else {
-          // Inside box: push out toward nearest edge
           const left = Math.abs(nx - box.minX);
           const right = Math.abs(box.maxX - nx);
           const top = Math.abs(nz - box.minZ);
@@ -209,7 +337,11 @@ export function resolveCircleAgainstAABBs(
   return { x: nx, z: nz, collided };
 }
 
-export function isPointClearOfObstacles(x: number, z: number, margin = 0.45): boolean {
+export function isPointClearOfObstacles(
+  x: number,
+  z: number,
+  margin = 0.45,
+): boolean {
   if (
     x < APARTMENT_BOUNDS.minX + margin ||
     x > APARTMENT_BOUNDS.maxX - margin ||
@@ -228,18 +360,21 @@ export function isPointClearOfObstacles(x: number, z: number, margin = 0.45): bo
       return false;
     }
   }
-  // Avoid spawning right on top of Dad spawn or bin docks
-  if (Math.hypot(x - KITCHEN_BIN_POS.x, z - KITCHEN_BIN_POS.z) < 1.35) return false;
-  if (Math.hypot(x - BATHROOM_BIN_DOCK_POS.x, z - BATHROOM_BIN_DOCK_POS.z) < 1.1) return false;
+  if (Math.hypot(x - KITCHEN_BIN_POS.x, z - KITCHEN_BIN_POS.z) < 1.35)
+    return false;
+  if (
+    Math.hypot(x - BATHROOM_BIN_DOCK_POS.x, z - BATHROOM_BIN_DOCK_POS.z) < 1.1
+  )
+    return false;
   return true;
 }
 
 const DIAPER_LAYER_HEIGHT = 0.14;
 const DIAPER_SUPPORT_RADIUS = 0.36;
 
-// Concentric mountain layout centered right beside the crib so growing nap levels form a cozy diaper pile
+// Concentric mountain layout centered right beside the crib (up to 36 slots across 5 tiers)
 const MOUNTAIN_SLOTS: { dx: number; dz: number; layer: number }[] = [
-  // Layer 0 (base cluster on the nursery rug right beside crib, 8 slots)
+  // Layer 0 core (7 slots right on the nursery rug beside crib)
   { dx: 0.0, dz: 0.0, layer: 0 },
   { dx: 0.42, dz: 0.12, layer: 0 },
   { dx: -0.42, dz: 0.14, layer: 0 },
@@ -247,24 +382,42 @@ const MOUNTAIN_SLOTS: { dx: number; dz: number; layer: number }[] = [
   { dx: -0.24, dz: -0.34, layer: 0 },
   { dx: 0.18, dz: 0.42, layer: 0 },
   { dx: -0.22, dz: 0.44, layer: 0 },
-  { dx: 0.68, dz: -0.14, layer: 0 },
-  // Layer 1 (2nd tier resting over the base, 6 slots)
+  // Layer 1 core (2nd tier starts at 8th diaper)
   { dx: 0.08, dz: 0.04, layer: 1 },
   { dx: -0.22, dz: 0.08, layer: 1 },
   { dx: 0.24, dz: -0.18, layer: 1 },
   { dx: -0.14, dz: -0.2, layer: 1 },
-  { dx: 0.02, dz: 0.28, layer: 1 },
-  { dx: -0.58, dz: -0.12, layer: 0 },
-  // Layer 2 (3rd tier, 4 slots)
+  // Layer 2 core (3rd tier starts at 12th diaper)
   { dx: 0.0, dz: 0.0, layer: 2 },
   { dx: 0.2, dz: 0.1, layer: 2 },
   { dx: -0.18, dz: -0.06, layer: 2 },
   { dx: 0.04, dz: -0.22, layer: 2 },
-  // Layer 3 (peak of the mountain, 4 slots)
+  // Layer 0 outer ring (widens the base as the mountain grows past 15)
+  { dx: 0.68, dz: -0.14, layer: 0 },
+  { dx: -0.58, dz: -0.12, layer: 0 },
+  { dx: 0.62, dz: 0.34, layer: 0 },
+  { dx: -0.62, dz: 0.36, layer: 0 },
+  { dx: 0.0, dz: -0.64, layer: 0 },
+  // Layer 1 outer ring
+  { dx: 0.02, dz: 0.28, layer: 1 },
+  { dx: 0.38, dz: 0.18, layer: 1 },
+  { dx: -0.36, dz: 0.2, layer: 1 },
+  { dx: 0.04, dz: -0.42, layer: 1 },
+  { dx: 0.42, dz: -0.04, layer: 1 },
+  // Layer 2 outer
+  { dx: -0.14, dz: 0.18, layer: 2 },
+  { dx: 0.22, dz: -0.12, layer: 2 },
+  { dx: -0.24, dz: -0.14, layer: 2 },
+  // Layer 3 (4th tier, 5 slots)
   { dx: 0.02, dz: 0.02, layer: 3 },
   { dx: -0.12, dz: 0.06, layer: 3 },
   { dx: 0.14, dz: -0.08, layer: 3 },
+  { dx: -0.06, dz: -0.14, layer: 3 },
+  { dx: 0.1, dz: 0.12, layer: 3 },
+  // Layer 4 (mountain peak, 3 slots)
   { dx: 0.0, dz: 0.0, layer: 4 },
+  { dx: -0.08, dz: 0.05, layer: 4 },
+  { dx: 0.08, dz: -0.05, layer: 4 },
 ];
 
 export function generateDiapersForNap(
@@ -272,11 +425,22 @@ export function generateDiapersForNap(
   rng: () => number = Math.random,
 ): DiaperItem[] {
   const count = getDiaperCountForNap(napLevel);
+  const blowoutTarget = getBlowoutCountForNap(napLevel);
   const items: DiaperItem[] = [];
+
+  // Spread blowout diapers evenly toward upper-middle & outer pile spots
+  const blowoutIndices = new Set<number>();
+  if (blowoutTarget > 0) {
+    const step = Math.max(1, Math.floor(count / blowoutTarget));
+    for (let b = 0; b < blowoutTarget; b++) {
+      const idx = Math.min(count - 1, b * step + 1);
+      blowoutIndices.add(idx);
+    }
+  }
 
   for (let i = 0; i < count; i++) {
     const slot = MOUNTAIN_SLOTS[i % MOUNTAIN_SLOTS.length];
-    const jitterScale = slot.layer === 0 ? 0.12 : 0.07;
+    const jitterScale = slot.layer === 0 ? 0.11 : 0.065;
     let x = CRIB_PILE_POS.x + slot.dx + (rng() - 0.5) * jitterScale;
     let z = CRIB_PILE_POS.z + slot.dz + (rng() - 0.5) * jitterScale;
     if (!isPointClearOfObstacles(x, z, 0.28)) {
@@ -285,9 +449,12 @@ export function generateDiapersForNap(
     }
     const y = slot.layer * DIAPER_LAYER_HEIGHT;
     const tiltAmount = slot.layer > 0 ? 0.14 : 0.03;
+    const isBlowout = blowoutIndices.has(i);
 
     items.push({
       id: i + 1,
+      kind: isBlowout ? 'blowout' : 'standard',
+      weight: isBlowout ? 2 : 1,
       x,
       y,
       z,
@@ -306,6 +473,106 @@ export function generateDiapersForNap(
   return items;
 }
 
+// Curated walkway plank locations (all verified obstacle-free and away from spawn/docks)
+const CREAKING_PLANK_CANDIDATES: {
+  x: number;
+  z: number;
+  halfW: number;
+  halfD: number;
+}[] = [
+  { x: -1.8, z: 0.15, halfW: 0.65, halfD: 0.42 }, // Nursery -> Hallway doorway threshold
+  { x: 2.5, z: -0.2, halfW: 0.65, halfD: 0.45 }, // Hallway -> Kitchen doorway threshold
+  { x: -3.05, z: -1.35, halfW: 0.55, halfD: 0.42 }, // Nursery corridor toward rug
+  { x: 1.1, z: 1.35, halfW: 0.6, halfD: 0.42 }, // Central living-to-kitchen shortcut
+  { x: -2.9, z: 1.85, halfW: 0.55, halfD: 0.4 }, // Bathroom approach lane
+];
+
+// Curated squeaky toy locations (off main spawn, clear of obstacles & planks, dodgeable)
+const SQUEAKY_TOY_CANDIDATES: { x: number; z: number }[] = [
+  { x: -0.3, z: -1.1 }, // Living room rug edge
+  { x: 2.75, z: 1.15 }, // Kitchen lower threshold
+  { x: -2.85, z: -0.15 }, // Nursery wing edge
+  { x: 1.55, z: -1.55 }, // Upper hallway path
+  { x: 3.45, z: 2.65 }, // Kitchen bin lower approach
+];
+
+export function generateCreakingPlanks(napLevel: number): CreakingPlank[] {
+  if (napLevel <= 3) return [];
+  const count = Math.min(
+    CREAKING_PLANK_CANDIDATES.length,
+    1 + Math.floor((napLevel - 4) / 3),
+  );
+  const planks: CreakingPlank[] = [];
+  for (let i = 0; i < count; i++) {
+    const idx = (i + (napLevel - 4)) % CREAKING_PLANK_CANDIDATES.length;
+    const c = CREAKING_PLANK_CANDIDATES[idx];
+    planks.push({
+      id: i + 1,
+      x: c.x,
+      z: c.z,
+      halfW: c.halfW,
+      halfD: c.halfD,
+      cooldown: 0,
+      flashTimer: 0,
+    });
+  }
+  return planks;
+}
+
+export function generateSqueakyToys(napLevel: number): SqueakyToy[] {
+  if (napLevel <= 4) return [];
+  const count = Math.min(
+    SQUEAKY_TOY_CANDIDATES.length,
+    1 + Math.floor((napLevel - 5) / 3),
+  );
+  const toys: SqueakyToy[] = [];
+  for (let i = 0; i < count; i++) {
+    const idx = (i * 2 + (napLevel - 5)) % SQUEAKY_TOY_CANDIDATES.length;
+    const c = SQUEAKY_TOY_CANDIDATES[idx];
+    // Ensure not spawned right on Dad spawn
+    if (Math.hypot(c.x - DAD_SPAWN_POS.x, c.z - DAD_SPAWN_POS.z) < 0.9) {
+      continue;
+    }
+    toys.push({
+      id: i + 1,
+      x: c.x,
+      z: c.z,
+      radius: 0.28,
+      rotationY: (i * 1.1 + napLevel * 0.6) % (Math.PI * 2),
+      variant: i % 2,
+      cooldown: 0,
+      squash: 0,
+    });
+  }
+  return toys;
+}
+
+export function checkCreakingPlankTrigger(
+  dadPos: Vec2,
+  plank: CreakingPlank,
+  isTiptoeing: boolean,
+  speed: number,
+): boolean {
+  if (isTiptoeing || speed < 0.45 || plank.cooldown > 0) return false;
+  const pad = DAD_RADIUS * 0.55;
+  return (
+    Math.abs(dadPos.x - plank.x) <= plank.halfW + pad &&
+    Math.abs(dadPos.z - plank.z) <= plank.halfD + pad
+  );
+}
+
+export function checkSqueakyToyTrigger(
+  dadPos: Vec2,
+  toy: SqueakyToy,
+  speed: number,
+): boolean {
+  if (speed < 0.25 || toy.cooldown > 0) return false;
+  return (
+    Math.hypot(dadPos.x - toy.x, dadPos.z - toy.z) <=
+    DAD_RADIUS + toy.radius
+  );
+}
+
 export function distanceBetween(a: Vec2, b: Vec2): number {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
@@ -316,20 +583,19 @@ export function calculateNoiseRate(params: {
   dadPos: Vec2;
   isTiptoeing: boolean;
   upgrades: UpgradeLevels;
+  hushActive?: boolean;
 }): number {
-  const { speed, baseSpeed, dadPos, isTiptoeing, upgrades } = params;
+  const { speed, baseSpeed, dadPos, isTiptoeing, upgrades, hushActive } = params;
   if (speed < 0.15) return 0;
 
   const cribDist = distanceBetween(dadPos, CRIB_POS);
-  // Proximity factor: strongest right beside crib, tapering smoothly across the apartment
   const proximity = 1 / (1 + Math.max(0, cribDist - 1.4) * 0.4);
-
-  // Speed ratio relative to normal pace; faster movement creates more floor creak
   const speedRatio = speed / Math.max(1, baseSpeed);
   const tiptoeFactor = isTiptoeing ? 0.14 : 1.0;
   const rugFactor = getNoiseMultiplier(upgrades);
+  const hushFactor = hushActive ? 0.22 : 1.0;
 
-  return 11.2 * speedRatio * proximity * tiptoeFactor * rugFactor;
+  return 11.2 * speedRatio * proximity * tiptoeFactor * rugFactor * hushFactor;
 }
 
 export function calculateKickNoiseBurst(
@@ -339,14 +605,29 @@ export function calculateKickNoiseBurst(
   const cribDist = distanceBetween(diaperPos, CRIB_POS);
   const proximity = 1 / (1 + Math.max(0, cribDist - 1.4) * 0.4);
   const rugFactor = getNoiseMultiplier(upgrades);
-  const kickMuffle = 1 - (upgrades.kick - 1) * 0.18;
-  return 7.0 * proximity * rugFactor * Math.max(0.55, kickMuffle);
+  const kickMuffle = 1 - (upgrades.kick - 1) * 0.11;
+  return 7.2 * proximity * rugFactor * Math.max(0.42, kickMuffle);
+}
+
+export function calculateHazardNoiseBurst(
+  hazardPos: Vec2,
+  baseBurst: number,
+  upgrades: UpgradeLevels,
+  hushActive = false,
+): number {
+  const cribDist = distanceBetween(hazardPos, CRIB_POS);
+  const proximity = 0.55 + 0.65 / (1 + Math.max(0, cribDist - 1.8) * 0.28);
+  const rugFactor = getNoiseMultiplier(upgrades);
+  const hushFactor = hushActive ? 0.35 : 1.0;
+  return baseBurst * proximity * rugFactor * hushFactor;
 }
 
 export function stepDiaperPhysics(
   diaper: DiaperItem,
   dt: number,
   obstacles: AABB[] = APARTMENT_OBSTACLES,
+  curvedTargets: Vec2[] = [],
+  curvedStrength = 0,
 ): { bounced: boolean } {
   if (diaper.kickCooldown > 0) {
     diaper.kickCooldown = Math.max(0, diaper.kickCooldown - dt);
@@ -359,12 +640,53 @@ export function stepDiaperPhysics(
   let bounced = false;
 
   if (speed >= 0.02) {
+    // Guided Kick upgrade: gently curve velocity vector toward nearest eligible bin ahead
+    if (curvedStrength > 0 && curvedTargets.length > 0 && speed > 0.8) {
+      const dirX = diaper.vx / speed;
+      const dirZ = diaper.vz / speed;
+      let bestTarget: Vec2 | null = null;
+      let bestScore = Infinity;
+
+      for (const target of curvedTargets) {
+        const tx = target.x - diaper.x;
+        const tz = target.z - diaper.z;
+        const dist = Math.hypot(tx, tz);
+        if (dist < 0.35) continue;
+        const dot = (tx / dist) * dirX + (tz / dist) * dirZ;
+        if (dot > -0.1) {
+          const score = dist * (1.35 - dot * 0.5);
+          if (score < bestScore) {
+            bestScore = score;
+            bestTarget = target;
+          }
+        }
+      }
+
+      if (bestTarget) {
+        const tx = bestTarget.x - diaper.x;
+        const tz = bestTarget.z - diaper.z;
+        const dist = Math.hypot(tx, tz) || 1;
+        const wantX = tx / dist;
+        const wantZ = tz / dist;
+        const turnRate = Math.min(1, curvedStrength * dt);
+        const blendedX = dirX + (wantX - dirX) * turnRate;
+        const blendedZ = dirZ + (wantZ - dirZ) * turnRate;
+        const bLen = Math.hypot(blendedX, blendedZ) || 1;
+        diaper.vx = (blendedX / bLen) * speed;
+        diaper.vz = (blendedZ / bLen) * speed;
+      }
+    }
+
     const nextX = diaper.x + diaper.vx * dt;
     const nextZ = diaper.z + diaper.vz * dt;
-    const diaperRadius = 0.24;
+    const diaperRadius = diaper.kind === 'blowout' ? 0.28 : 0.24;
 
-    // Test X and Z separately for clean wall bounce
-    const resX = resolveCircleAgainstAABBs(nextX, diaper.z, diaperRadius, obstacles);
+    const resX = resolveCircleAgainstAABBs(
+      nextX,
+      diaper.z,
+      diaperRadius,
+      obstacles,
+    );
     if (resX.collided) {
       diaper.vx = -diaper.vx * 0.55;
       bounced = true;
@@ -372,7 +694,12 @@ export function stepDiaperPhysics(
       diaper.x = resX.x;
     }
 
-    const resZ = resolveCircleAgainstAABBs(diaper.x, nextZ, diaperRadius, obstacles);
+    const resZ = resolveCircleAgainstAABBs(
+      diaper.x,
+      nextZ,
+      diaperRadius,
+      obstacles,
+    );
     if (resZ.collided) {
       diaper.vz = -diaper.vz * 0.55;
       bounced = true;
@@ -380,7 +707,6 @@ export function stepDiaperPhysics(
       diaper.z = resZ.z;
     }
 
-    // Smooth floor friction
     const damping = Math.exp(-3.6 * dt);
     diaper.vx *= damping;
     diaper.vz *= damping;
@@ -398,7 +724,6 @@ export function stepDiaperPhysics(
     diaper.spinVel = 0;
   }
 
-  // Vertical gravity when airborne (after kick or after pile shifts)
   if (diaper.y > 0 || diaper.vy !== 0) {
     diaper.vy -= 14.0 * dt;
     diaper.y += diaper.vy * dt;
@@ -417,11 +742,9 @@ export function stepDiaperPhysics(
 }
 
 export function settleDiaperMountain(diapers: DiaperItem[], dt: number): void {
-  // Ensure stacked diapers drop down smoothly if underlying diapers are picked/kicked away
   for (let i = 0; i < diapers.length; i++) {
     const d = diapers[i];
     if (d.y <= 0.001) continue;
-    // Skip actively flying kicked diapers
     if (Math.hypot(d.vx, d.vz) > 0.4) continue;
 
     let highestSupportY = 0;
@@ -453,12 +776,13 @@ export function settleDiaperMountain(diapers: DiaperItem[], dt: number): void {
 export function canPickupDiaper(
   dadPos: Vec2,
   diaper: DiaperItem,
-  carriedCount: number,
+  carriedWeight: number,
   carryCapacity: number,
   carryingMiniBin: boolean,
+  pushingCart = false,
 ): boolean {
-  if (carryingMiniBin) return false;
-  if (carriedCount >= carryCapacity) return false;
+  if (carryingMiniBin || pushingCart) return false;
+  if (carriedWeight + diaper.weight > carryCapacity) return false;
   if (diaper.kickCooldown > 0.15) return false;
   return distanceBetween(dadPos, diaper) <= PICKUP_RADIUS;
 }
@@ -467,10 +791,11 @@ export function canKickDiaper(
   dadPos: Vec2,
   diaper: DiaperItem,
   upgrades: UpgradeLevels,
-  carriedCount: number,
+  carriedWeight: number,
   carryCapacity: number,
   carryingMiniBin: boolean,
   forceKickPressed: boolean,
+  pushingCart = false,
 ): boolean {
   if (upgrades.kick <= 0) return false;
   if (diaper.kickCooldown > 0) return false;
@@ -478,8 +803,11 @@ export function canKickDiaper(
   if (forceKickPressed) {
     return dist <= 1.25;
   }
-  // Auto-kick as you walk when your arms are full or you're carrying the mini-bin!
-  if (carryingMiniBin || carriedCount >= carryCapacity) {
+  if (
+    carryingMiniBin ||
+    pushingCart ||
+    carriedWeight + diaper.weight > carryCapacity
+  ) {
     return dist <= PICKUP_RADIUS + 0.08;
   }
   return false;
@@ -492,7 +820,8 @@ export function applyKickToDiaper(
   upgrades: UpgradeLevels,
 ): void {
   const len = Math.hypot(dirX, dirZ) || 1;
-  const speed = getKickSpeed(upgrades);
+  const speed =
+    getKickSpeed(upgrades) * (diaper.kind === 'blowout' ? 0.86 : 1.0);
   diaper.vx = (dirX / len) * speed;
   diaper.vz = (dirZ / len) * speed;
   diaper.vy = 1.65;
@@ -506,19 +835,32 @@ export function tryDepositToKitchenBin(params: {
   carriedDiapers: number;
   carryingMiniBin: boolean;
   miniBinStored: number;
+  pushingCart?: boolean;
+  rollingCartStored?: number;
 }): {
   deposited: number;
   newCarried: number;
   newCarryingMiniBin: boolean;
   newMiniBinStored: number;
+  newPushingCart: boolean;
+  newRollingCartStored: number;
 } {
-  const { pos, carriedDiapers, carryingMiniBin, miniBinStored } = params;
+  const {
+    pos,
+    carriedDiapers,
+    carryingMiniBin,
+    miniBinStored,
+    pushingCart = false,
+    rollingCartStored = 0,
+  } = params;
   if (distanceBetween(pos, KITCHEN_BIN_POS) > KITCHEN_BIN_RADIUS) {
     return {
       deposited: 0,
       newCarried: carriedDiapers,
       newCarryingMiniBin: carryingMiniBin,
       newMiniBinStored: miniBinStored,
+      newPushingCart: pushingCart,
+      newRollingCartStored: rollingCartStored,
     };
   }
 
@@ -526,11 +868,18 @@ export function tryDepositToKitchenBin(params: {
   let newCarried = carriedDiapers;
   let newCarryingMiniBin = carryingMiniBin;
   let newMiniBinStored = miniBinStored;
+  let newPushingCart = pushingCart;
+  let newRollingCartStored = rollingCartStored;
 
   if (carryingMiniBin) {
     deposited += miniBinStored;
     newMiniBinStored = 0;
-    newCarryingMiniBin = false; // Empty bin snaps neatly back to bathroom dock!
+    newCarryingMiniBin = false;
+  }
+  if (pushingCart) {
+    deposited += rollingCartStored;
+    newRollingCartStored = 0;
+    newPushingCart = false;
   }
   if (carriedDiapers > 0) {
     deposited += carriedDiapers;
@@ -542,6 +891,8 @@ export function tryDepositToKitchenBin(params: {
     newCarried,
     newCarryingMiniBin,
     newMiniBinStored,
+    newPushingCart,
+    newRollingCartStored,
   };
 }
 
@@ -551,9 +902,16 @@ export function tryDepositToMiniBin(params: {
   carryingMiniBin: boolean;
   carriedDiapers: number;
   miniBinStored: number;
+  miniBinCapacity?: number;
 }): { storedNow: number; newCarried: number; newMiniBinStored: number } {
-  const { pos, miniBinPurchased, carryingMiniBin, carriedDiapers, miniBinStored } =
-    params;
+  const {
+    pos,
+    miniBinPurchased,
+    carryingMiniBin,
+    carriedDiapers,
+    miniBinStored,
+    miniBinCapacity = MINI_BIN_CAPACITY,
+  } = params;
   if (!miniBinPurchased || carryingMiniBin || carriedDiapers <= 0) {
     return {
       storedNow: 0,
@@ -568,7 +926,7 @@ export function tryDepositToMiniBin(params: {
       newMiniBinStored: miniBinStored,
     };
   }
-  const space = MINI_BIN_CAPACITY - miniBinStored;
+  const space = miniBinCapacity - miniBinStored;
   if (space <= 0) {
     return {
       storedNow: 0,
@@ -590,6 +948,8 @@ export function tryPickupWholeMiniBin(params: {
   carryingMiniBin: boolean;
   miniBinStored: number;
   carriedDiapers: number;
+  miniBinCapacity?: number;
+  pushingCart?: boolean;
 }): {
   pickedUp: boolean;
   newCarryingMiniBin: boolean;
@@ -602,8 +962,10 @@ export function tryPickupWholeMiniBin(params: {
     carryingMiniBin,
     miniBinStored,
     carriedDiapers,
+    miniBinCapacity = MINI_BIN_CAPACITY,
+    pushingCart = false,
   } = params;
-  if (!miniBinPurchased || carryingMiniBin || miniBinStored <= 0) {
+  if (!miniBinPurchased || carryingMiniBin || pushingCart || miniBinStored <= 0) {
     return {
       pickedUp: false,
       newCarryingMiniBin: carryingMiniBin,
@@ -611,7 +973,10 @@ export function tryPickupWholeMiniBin(params: {
       newCarriedDiapers: carriedDiapers,
     };
   }
-  if (distanceBetween(pos, BATHROOM_BIN_DOCK_POS) > BATHROOM_BIN_RADIUS + 0.25) {
+  if (
+    distanceBetween(pos, BATHROOM_BIN_DOCK_POS) >
+    BATHROOM_BIN_RADIUS + 0.25
+  ) {
     return {
       pickedUp: false,
       newCarryingMiniBin: carryingMiniBin,
@@ -619,8 +984,7 @@ export function tryPickupWholeMiniBin(params: {
       newCarriedDiapers: carriedDiapers,
     };
   }
-  // If dad still had diapers in arms and mini-bin has room, fold them in too
-  const room = MINI_BIN_CAPACITY - miniBinStored;
+  const room = miniBinCapacity - miniBinStored;
   const absorbed = Math.min(room, carriedDiapers);
   return {
     pickedUp: true,
@@ -630,15 +994,125 @@ export function tryPickupWholeMiniBin(params: {
   };
 }
 
+export function tryDepositToRollingCart(params: {
+  pos: Vec2;
+  cartPos?: Vec2;
+  rollingCartPurchased: boolean;
+  pushingCart: boolean;
+  carriedDiapers: number;
+  rollingCartStored: number;
+  rollingCartCapacity: number;
+}): { storedNow: number; newCarried: number; newRollingCartStored: number } {
+  const {
+    pos,
+    cartPos = ROLLING_CART_DOCK_POS,
+    rollingCartPurchased,
+    pushingCart,
+    carriedDiapers,
+    rollingCartStored,
+    rollingCartCapacity,
+  } = params;
+  if (!rollingCartPurchased || pushingCart || carriedDiapers <= 0) {
+    return {
+      storedNow: 0,
+      newCarried: carriedDiapers,
+      newRollingCartStored: rollingCartStored,
+    };
+  }
+  if (distanceBetween(pos, cartPos) > ROLLING_CART_RADIUS) {
+    return {
+      storedNow: 0,
+      newCarried: carriedDiapers,
+      newRollingCartStored: rollingCartStored,
+    };
+  }
+  const space = rollingCartCapacity - rollingCartStored;
+  if (space <= 0) {
+    return {
+      storedNow: 0,
+      newCarried: carriedDiapers,
+      newRollingCartStored: rollingCartStored,
+    };
+  }
+  const transfer = Math.min(space, carriedDiapers);
+  return {
+    storedNow: transfer,
+    newCarried: carriedDiapers - transfer,
+    newRollingCartStored: rollingCartStored + transfer,
+  };
+}
+
+export function tryTogglePushRollingCart(params: {
+  pos: Vec2;
+  cartPos: Vec2;
+  rollingCartPurchased: boolean;
+  pushingCart: boolean;
+  carryingMiniBin: boolean;
+  rollingCartStored: number;
+  rollingCartCapacity: number;
+  carriedDiapers: number;
+}): {
+  toggled: boolean;
+  newPushingCart: boolean;
+  newRollingCartStored: number;
+  newCarriedDiapers: number;
+} {
+  const {
+    pos,
+    cartPos,
+    rollingCartPurchased,
+    pushingCart,
+    carryingMiniBin,
+    rollingCartStored,
+    rollingCartCapacity,
+    carriedDiapers,
+  } = params;
+  if (!rollingCartPurchased || carryingMiniBin) {
+    return {
+      toggled: false,
+      newPushingCart: pushingCart,
+      newRollingCartStored: rollingCartStored,
+      newCarriedDiapers: carriedDiapers,
+    };
+  }
+  if (pushingCart) {
+    // Release/park the cart right where it is
+    return {
+      toggled: true,
+      newPushingCart: false,
+      newRollingCartStored: rollingCartStored,
+      newCarriedDiapers: carriedDiapers,
+    };
+  }
+  if (distanceBetween(pos, cartPos) > ROLLING_CART_RADIUS + 0.3) {
+    return {
+      toggled: false,
+      newPushingCart: pushingCart,
+      newRollingCartStored: rollingCartStored,
+      newCarriedDiapers: carriedDiapers,
+    };
+  }
+  const room = rollingCartCapacity - rollingCartStored;
+  const absorbed = Math.min(room, carriedDiapers);
+  return {
+    toggled: true,
+    newPushingCart: true,
+    newRollingCartStored: rollingCartStored + absorbed,
+    newCarriedDiapers: carriedDiapers - absorbed,
+  };
+}
+
 export function isNapVictory(params: {
   floorDiapersCount: number;
   carriedDiapers: number;
   miniBinStored: number;
+  rollingCartStored?: number;
 }): boolean {
   return (
     params.floorDiapersCount === 0 &&
     params.carriedDiapers === 0 &&
-    params.miniBinStored === 0
+    params.miniBinStored === 0 &&
+    (params.rollingCartStored ?? 0) === 0
   );
 }
 

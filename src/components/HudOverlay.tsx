@@ -1,11 +1,15 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { HudSnapshot } from '../game/types';
 
 interface HudOverlayProps {
   hud: HudSnapshot;
+  touchActivated: boolean;
   onToggleMute: () => void;
   onPause: () => void;
   onRestart: () => void;
+  onPacifierSoothe: () => void;
+  onVirtualMove: (x: number, z: number, tiptoe: boolean) => void;
+  onTouchAction: () => void;
 }
 
 const DiaperSvgIcon: React.FC = () => (
@@ -22,21 +26,38 @@ const DiaperSvgIcon: React.FC = () => (
   </svg>
 );
 
-const BabySleepIcon: React.FC<{ wakeMeter: number }> = ({ wakeMeter }) => {
+const PacifierSvgIcon: React.FC = () => (
+  <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+    <circle cx="12" cy="15" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+    <rect x="7.5" y="9.5" width="9" height="4" rx="2" fill="#e7efe9" stroke="currentColor" strokeWidth="1.6" />
+    <path d="M9.5 9.5V7a2.5 2.5 0 0 1 5 0v2.5" fill="#f7e4d4" stroke="currentColor" strokeWidth="1.5" />
+  </svg>
+);
+
+const BabySleepIcon: React.FC<{ wakeMeter: number; hushActive: boolean }> = ({
+  wakeMeter,
+  hushActive,
+}) => {
   const stirring = wakeMeter >= 45 && wakeMeter < 78;
   const critical = wakeMeter >= 78;
-  const ringColor = critical ? '#d97a63' : stirring ? '#d9a86c' : '#8ea894';
+  const ringColor = hushActive
+    ? '#6f9c7b'
+    : critical
+      ? '#d97a63'
+      : stirring
+        ? '#d9a86c'
+        : '#8ea894';
 
   return (
     <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
       <circle cx="12" cy="12" r="9.5" fill="#f7e4d4" stroke={ringColor} strokeWidth="2" />
-      {critical ? (
+      {critical && !hushActive ? (
         <>
           <circle cx="9" cy="11" r="1.2" fill="#4b443c" />
           <circle cx="15" cy="11" r="1.2" fill="#4b443c" />
           <ellipse cx="12" cy="15.5" rx="2.2" ry="1.6" fill="#d97a63" />
         </>
-      ) : stirring ? (
+      ) : stirring && !hushActive ? (
         <>
           <path d="M7.5 11.2c.8-.8 2.2-.8 3 0" fill="none" stroke="#4b443c" strokeWidth="1.5" strokeLinecap="round" />
           <path d="M13.5 11.2c.8-.8 2.2-.8 3 0" fill="none" stroke="#4b443c" strokeWidth="1.5" strokeLinecap="round" />
@@ -55,46 +76,130 @@ const BabySleepIcon: React.FC<{ wakeMeter: number }> = ({ wakeMeter }) => {
 
 export const HudOverlay: React.FC<HudOverlayProps> = ({
   hud,
+  touchActivated,
   onToggleMute,
   onPause,
   onRestart,
+  onPacifierSoothe,
+  onVirtualMove,
+  onTouchAction,
 }) => {
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const activePointerId = useRef<number | null>(null);
+  const [knobOffset, setKnobOffset] = useState<{ x: number; y: number; tiptoe: boolean }>({
+    x: 0,
+    y: 0,
+    tiptoe: false,
+  });
+
+  const maxRadius = 38;
+
+  const updateJoystickFromPointer = (clientX: number, clientY: number) => {
+    const pad = padRef.current;
+    if (!pad) return;
+    const rect = pad.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxRadius) {
+      dx = (dx / dist) * maxRadius;
+      dy = (dy / dist) * maxRadius;
+    }
+    const norm = Math.min(1, dist / maxRadius);
+    const deadzone = 0.14;
+    if (norm < deadzone) {
+      setKnobOffset({ x: dx, y: dy, tiptoe: true });
+      onVirtualMove(0, 0, false);
+      return;
+    }
+    const tiptoe = norm <= 0.56;
+    const nx = dx / maxRadius;
+    const nz = dy / maxRadius;
+    setKnobOffset({ x: dx, y: dy, tiptoe });
+    onVirtualMove(nx, nz, tiptoe);
+  };
+
+  const resetJoystick = () => {
+    activePointerId.current = null;
+    setKnobOffset({ x: 0, y: 0, tiptoe: false });
+    onVirtualMove(0, 0, false);
+  };
+
+  const hushActive = hud.hushRemaining > 0;
   const timerUrgent = hud.timeRemaining <= 10;
-  const wakeColor =
-    hud.wakeMeter >= 75
+  const wakeColor = hushActive
+    ? '#6f9c7b'
+    : hud.wakeMeter >= 75
       ? '#d4745c'
       : hud.wakeMeter >= 45
         ? '#d8a566'
         : '#7fa186';
 
   let contextHint = '';
-  if (hud.carryingMiniBin) {
+  if (hud.blockedBlowoutHint) {
+    contextHint = 'Heavy blowout diaper needs 2 free arm slots!';
+  } else if (hud.pushingCart) {
+    contextHint = `Pushing Cart (${hud.rollingCartStored}/${hud.rollingCartCapacity}) — Roll to Kitchen Bin (E to Park)`;
+  } else if (hud.nearRollingCart) {
+    contextHint = `Press E to roll Nursery Cart (${hud.rollingCartStored}/${hud.rollingCartCapacity})`;
+  } else if (hud.carryingMiniBin) {
     contextHint = `Carrying Bathroom Bin (${hud.miniBinStored}) — Take to Kitchen Bin`;
   } else if (hud.nearMiniBin && hud.miniBinStored > 0) {
-    contextHint = `Press E to pick up entire Mini-Bin (${hud.miniBinStored}/${hud.miniBinCapacity})`;
+    contextHint = `Press E to grab entire Mini-Bin (${hud.miniBinStored}/${hud.miniBinCapacity})`;
+  } else if (hushActive) {
+    contextHint = `Pacifier Hush Active (${hud.hushRemaining.toFixed(1)}s)`;
   } else if (hud.carriedDiapers >= hud.carryCapacity) {
     contextHint = hud.kickUnlocked
       ? 'Arms full — Take to Bin (or walk / Space to kick!)'
       : 'Arms full — Take to Kitchen Bin';
   } else if (hud.isTiptoeing) {
-    contextHint = 'Tiptoeing silently';
+    contextHint = 'Tiptoeing silently (safe over creaking boards)';
+  }
+
+  // Single smart phone action button state
+  let actionLabel = 'Action';
+  let actionEnabled = false;
+  let actionColorClass = 'bg-[#d8d0c2] text-[#786e62] border-[#c4baa9]';
+
+  if (hud.pushingCart) {
+    actionLabel = 'Park';
+    actionEnabled = true;
+    actionColorClass = 'bg-[#5e7b91] active:bg-[#4c677b] text-[#fcfaf5] border-[#4b6478]';
+  } else if (hud.nearRollingCart) {
+    actionLabel = 'Roll Cart';
+    actionEnabled = true;
+    actionColorClass = 'bg-[#6f8f76] active:bg-[#5c7a62] text-[#fcfaf5] border-[#57755d]';
+  } else if (hud.nearMiniBin && hud.miniBinStored > 0) {
+    actionLabel = 'Grab Bin';
+    actionEnabled = true;
+    actionColorClass = 'bg-[#5e7b91] active:bg-[#4c677b] text-[#fcfaf5] border-[#4b6478]';
+  } else if (hud.kickUnlocked) {
+    actionLabel = 'Kick';
+    actionEnabled = true;
+    actionColorClass = 'bg-[#b97e38] active:bg-[#9c6728] text-[#fcfaf5] border-[#986529]';
+  } else if (hud.pacifierUnlocked && hud.pacifierCharges > 0) {
+    actionLabel = 'Soothe';
+    actionEnabled = true;
+    actionColorClass = 'bg-[#6f8f76] active:bg-[#5c7a62] text-[#fcfaf5] border-[#57755d]';
   }
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 sm:p-5">
+    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-5">
       {/* Top Perimeter Clusters */}
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
         {/* Top-Left Compact Status Cluster */}
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-          {/* Nap Shift & Timer */}
-          <div className="flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-[rgba(250,246,238,0.92)] border border-[#dcd2c3] shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          {/* Nap Shift, Timer & Baby Stir */}
+          <div className="flex items-center gap-2.5 sm:gap-3 px-3 sm:px-3.5 py-2 rounded-2xl bg-[rgba(250,246,238,0.92)] border border-[#dcd2c3] shadow-sm">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-[#7d7265]">
                 Nap #{hud.napLevel}
               </div>
               <div
                 data-testid="hud-timer"
-                className={`font-display font-semibold text-2xl leading-none tabular-nums ${
+                className={`font-display font-semibold text-xl sm:text-2xl leading-none tabular-nums ${
                   timerUrgent ? 'text-[#c96249]' : 'text-[#3d3832]'
                 }`}
               >
@@ -104,12 +209,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
             <div className="w-px h-8 bg-[#dfd6c7]" />
 
-            {/* Baby Wake / Noise Meter */}
-            <div className="min-w-[104px]">
+            <div className="min-w-[92px] sm:min-w-[104px]">
               <div className="flex items-center justify-between gap-1.5 mb-1">
                 <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#7d7265]">
-                  <BabySleepIcon wakeMeter={hud.wakeMeter} />
-                  Baby Stir
+                  <BabySleepIcon wakeMeter={hud.wakeMeter} hushActive={hushActive} />
+                  {hushActive ? 'Hushed' : 'Baby Stir'}
                 </span>
                 <span
                   data-testid="hud-wake"
@@ -128,10 +232,44 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 />
               </div>
             </div>
+
+            {hud.pacifierUnlocked && (
+              <>
+                <div className="w-px h-8 bg-[#dfd6c7]" />
+                <button
+                  type="button"
+                  data-testid="hud-pacifier"
+                  disabled={hud.pacifierCharges <= 0}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    e.currentTarget.blur();
+                    onPacifierSoothe();
+                  }}
+                  aria-label={`Soothe baby with pacifier (${hud.pacifierCharges} left, key Q)`}
+                  title="Pacifier Soothe (Q)"
+                  className={`pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[40px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                    hud.pacifierCharges > 0
+                      ? 'bg-[#e6f0e8] hover:bg-[#d7e8da] text-[#3d5c45] border-[#a8c2ae]'
+                      : 'bg-[#eee8dc] text-[#9b9083] border-[#dcd3c3] cursor-not-allowed'
+                  }`}
+                >
+                  <PacifierSvgIcon />
+                  <div className="text-left leading-tight">
+                    <div className="text-[10px] font-bold uppercase tracking-wider">
+                      Q
+                    </div>
+                    <div className="font-display text-sm tabular-nums leading-none">
+                      {hud.pacifierCharges}/{hud.pacifierMaxCharges}
+                    </div>
+                  </div>
+                </button>
+              </>
+            )}
           </div>
 
-          {/* Diaper Carry & Remaining Counter */}
-          <div className="flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-[rgba(250,246,238,0.92)] border border-[#dcd2c3] shadow-sm">
+          {/* Diaper Carry, Containers & Stars */}
+          <div className="flex items-center gap-2.5 sm:gap-3 px-3 sm:px-3.5 py-2 rounded-2xl bg-[rgba(250,246,238,0.92)] border border-[#dcd2c3] shadow-sm">
             <DiaperSvgIcon />
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-[#7d7265]">
@@ -139,7 +277,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
               <div
                 data-testid="hud-left"
-                className="font-display font-semibold text-xl leading-none tabular-nums text-[#3d3832]"
+                className="font-display font-semibold text-lg sm:text-xl leading-none tabular-nums text-[#3d3832]"
               >
                 {hud.totalDiapersLeft}
               </div>
@@ -153,7 +291,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
               <div
                 data-testid="hud-arms"
-                className="font-display font-semibold text-xl leading-none tabular-nums text-[#55745c]"
+                className="font-display font-semibold text-lg sm:text-xl leading-none tabular-nums text-[#55745c]"
               >
                 {hud.carriedDiapers}/{hud.carryCapacity}
               </div>
@@ -168,9 +306,26 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   </div>
                   <div
                     data-testid="hud-minibin"
-                    className="font-display font-semibold text-xl leading-none tabular-nums text-[#5e7b91]"
+                    className="font-display font-semibold text-lg sm:text-xl leading-none tabular-nums text-[#5e7b91]"
                   >
                     {hud.miniBinStored}/{hud.miniBinCapacity}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {hud.rollingCartPurchased && (
+              <>
+                <div className="w-px h-7 bg-[#dfd6c7]" />
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#7d7265]">
+                    Cart
+                  </div>
+                  <div
+                    data-testid="hud-cart"
+                    className="font-display font-semibold text-lg sm:text-xl leading-none tabular-nums text-[#5d7a64]"
+                  >
+                    {hud.rollingCartStored}/{hud.rollingCartCapacity}
                   </div>
                 </div>
               </>
@@ -184,7 +339,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
               <div
                 data-testid="hud-stars"
-                className="font-display font-semibold text-xl leading-none tabular-nums text-[#b97e38]"
+                className="font-display font-semibold text-lg sm:text-xl leading-none tabular-nums text-[#b97e38]"
               >
                 ★ {hud.stars}
               </div>
@@ -193,17 +348,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
 
         {/* Top-Right Compact Utility Buttons */}
-        <div className="flex items-center gap-2 pointer-events-auto">
+        <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
           <button
             type="button"
             tabIndex={-1}
             aria-label={hud.muted ? 'Unmute audio (M)' : 'Mute audio (M)'}
             title="Mute (M)"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
+              e.stopPropagation();
               e.currentTarget.blur();
               onToggleMute();
             }}
-            className="w-10 h-10 rounded-xl bg-[rgba(250,246,238,0.92)] hover:bg-[#f2ece0] border border-[#dcd2c3] flex items-center justify-center text-[#4c453d] shadow-sm cursor-pointer"
+            className="w-10 h-10 sm:w-10 sm:h-10 rounded-xl bg-[rgba(250,246,238,0.92)] hover:bg-[#f2ece0] border border-[#dcd2c3] flex items-center justify-center text-[#4c453d] shadow-sm cursor-pointer"
           >
             <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
@@ -223,11 +380,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             tabIndex={-1}
             aria-label="Restart nap (R)"
             title="Restart (R)"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
+              e.stopPropagation();
               e.currentTarget.blur();
               onRestart();
             }}
-            className="w-10 h-10 rounded-xl bg-[rgba(250,246,238,0.92)] hover:bg-[#f2ece0] border border-[#dcd2c3] flex items-center justify-center text-[#4c453d] shadow-sm cursor-pointer"
+            className="w-10 h-10 sm:w-10 sm:h-10 rounded-xl bg-[rgba(250,246,238,0.92)] hover:bg-[#f2ece0] border border-[#dcd2c3] flex items-center justify-center text-[#4c453d] shadow-sm cursor-pointer"
           >
             <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
@@ -240,11 +399,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             tabIndex={-1}
             aria-label="Pause game (P)"
             title="Pause (P / Esc)"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
+              e.stopPropagation();
               e.currentTarget.blur();
               onPause();
             }}
-            className="w-10 h-10 rounded-xl bg-[rgba(250,246,238,0.92)] hover:bg-[#f2ece0] border border-[#dcd2c3] flex items-center justify-center text-[#4c453d] shadow-sm cursor-pointer"
+            className="w-10 h-10 sm:w-10 sm:h-10 rounded-xl bg-[rgba(250,246,238,0.92)] hover:bg-[#f2ece0] border border-[#dcd2c3] flex items-center justify-center text-[#4c453d] shadow-sm cursor-pointer"
           >
             <svg viewBox="0 0 24 24" className="w-5 h-5" fill="currentColor">
               <rect x="6" y="5" width="4" height="14" rx="1.2" />
@@ -254,17 +415,100 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
       </div>
 
-      {/* Bottom Contextual Prompt (non-blocking, unobtrusive) */}
-      <div className="flex justify-center">
-        {contextHint ? (
-          <div className="px-4 py-1.5 rounded-full bg-[rgba(250,246,238,0.92)] border border-[#dcd2c3] text-xs sm:text-sm font-semibold text-[#4c453d] shadow-sm">
-            {contextHint}
+      {/* Bottom Zone: Mobile Touch Controls + Contextual Prompt */}
+      <div className="flex flex-col gap-2.5">
+        {/* Touch Joystick & Single Action Button (shown on phones/touch/narrow viewports) */}
+        <div
+          className={`items-end justify-between px-1 pb-1 ${
+            touchActivated ? 'flex' : 'touch-controls-layer'
+          }`}
+        >
+          {/* Left Virtual Thumb Joystick (inner ring = silent tiptoe!) */}
+          <div className="flex flex-col items-center gap-1 pointer-events-auto">
+            <div
+              ref={padRef}
+              data-testid="touch-joystick"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                activePointerId.current = e.pointerId;
+                updateJoystickFromPointer(e.clientX, e.clientY);
+              }}
+              onPointerMove={(e) => {
+                if (activePointerId.current !== e.pointerId) return;
+                e.stopPropagation();
+                updateJoystickFromPointer(e.clientX, e.clientY);
+              }}
+              onPointerUp={(e) => {
+                if (activePointerId.current !== e.pointerId) return;
+                e.stopPropagation();
+                resetJoystick();
+              }}
+              onPointerCancel={() => resetJoystick()}
+              className="relative w-28 h-28 rounded-full bg-[rgba(250,246,238,0.68)] border-2 border-[#cfc4b2] shadow-[0_6px_18px_rgba(48,40,32,0.16)] flex items-center justify-center touch-none"
+            >
+              {/* Inner tiptoe guide circle */}
+              <div className="w-14 h-14 rounded-full border border-dashed border-[#a59b8c] pointer-events-none" />
+              {/* Movable Thumb Knob */}
+              <div
+                className={`absolute w-11 h-11 rounded-full shadow-md border-2 pointer-events-none transition-colors ${
+                  knobOffset.tiptoe
+                    ? 'bg-[#89aac4] border-[#fcfaf5]'
+                    : 'bg-[#6f8f76] border-[#fcfaf5]'
+                }`}
+                style={{
+                  transform: `translate3d(${knobOffset.x}px, ${knobOffset.y}px, 0)`,
+                }}
+              />
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#5c5349] bg-[rgba(250,246,238,0.78)] px-2 py-0.5 rounded-md">
+              {knobOffset.tiptoe ? 'Tiptoe' : 'Move'}
+            </span>
           </div>
-        ) : (
-          <div className="px-3.5 py-1 rounded-full bg-[rgba(250,246,238,0.75)] text-[11px] font-medium text-[#6f665b]">
-            Kitchen Bin (Right) · Hold Shift to Tiptoe{hud.kickUnlocked ? ' · Space to Kick' : ''}
+
+          {/* Right Single Contextual Action Button (Grab Bin / Cart / Kick / Soothe) */}
+          <div className="flex flex-col items-center gap-1 pointer-events-auto">
+            <button
+              type="button"
+              data-testid="touch-action"
+              disabled={!actionEnabled}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (actionEnabled) {
+                  onTouchAction();
+                }
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                e.currentTarget.blur();
+              }}
+              aria-label={`Action: ${actionLabel}`}
+              className={`w-18 h-18 rounded-full border-2 font-display font-semibold text-sm shadow-[0_6px_18px_rgba(48,40,32,0.2)] flex flex-col items-center justify-center leading-tight touch-none transition-transform active:scale-95 ${actionColorClass} ${
+                actionEnabled ? 'cursor-pointer' : 'opacity-70 cursor-default'
+              }`}
+            >
+              <span>{actionLabel}</span>
+            </button>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#5c5349] bg-[rgba(250,246,238,0.78)] px-2 py-0.5 rounded-md">
+              Grab / Act
+            </span>
           </div>
-        )}
+        </div>
+
+        {/* Bottom Contextual Prompt */}
+        <div className="flex justify-center">
+          {contextHint ? (
+            <div className="px-4 py-1.5 rounded-full bg-[rgba(250,246,238,0.92)] border border-[#dcd2c3] text-xs sm:text-sm font-semibold text-[#4c453d] shadow-sm text-center">
+              {contextHint}
+            </div>
+          ) : (
+            <div className="px-3.5 py-1 rounded-full bg-[rgba(250,246,238,0.78)] text-[11px] font-medium text-[#6f665b] text-center">
+              Kitchen Bin (Right) · Shift / Gentle Stick to Tiptoe
+              {hud.kickUnlocked ? ' · Space Kick' : ''}
+              {hud.pacifierUnlocked ? ' · Q Soothe' : ''}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
