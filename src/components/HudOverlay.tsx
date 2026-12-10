@@ -151,7 +151,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   } else if (hushActive) {
     contextHint = `Pacifier Hush Active (${hud.hushRemaining.toFixed(1)}s)`;
   } else if (hud.throwUnlocked && hud.nextThrowIsBlowout && hud.carriedDiapers > 0) {
-    contextHint = 'Heavy Blowout — Carry to Bin (throwing makes an instant mess!)';
+    contextHint = 'Heavy Blowout on top — DO NOT THROW! Walk to Bin';
+  } else if (hud.carryingBlowout && hud.carriedDiapers > 0) {
+    contextHint = 'Heavy Blowout in arms — Carry carefully to Bin';
   } else if (hud.carriedDiapers >= hud.carryCapacity) {
     if (hud.throwUnlocked && hud.kickUnlocked) {
       contextHint = 'Arms full — Take to Bin (F Throw or Space Kick)';
@@ -168,6 +170,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
   // Single smart phone action button state
   let actionLabel = 'Action';
+  let actionSubLabel = 'Grab / Act';
   let actionEnabled = false;
   let actionColorClass = 'bg-[#d8d0c2] text-[#786e62] border-[#c4baa9]';
 
@@ -188,11 +191,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     actionEnabled = true;
     actionColorClass = 'bg-[#5e7b91] active:bg-[#4c677b] text-[#fcfaf5] border-[#4b6478]';
   } else if (hud.throwUnlocked && hud.carriedDiapers > 0 && !hud.carryingMiniBin) {
-    actionLabel = 'Throw';
-    actionEnabled = true;
-    actionColorClass = hud.nextThrowIsBlowout
-      ? 'bg-[#b95742] active:bg-[#9b4432] text-[#fcfaf5] border-[#8b3a29]'
-      : 'bg-[#c87d55] active:bg-[#ad6742] text-[#fcfaf5] border-[#9e5b38]';
+    if (hud.nextThrowIsBlowout) {
+      actionLabel = "Don't Throw";
+      actionSubLabel = 'Carry to Bin';
+      actionEnabled = true;
+      actionColorClass = 'bg-[#b95742] active:bg-[#9b4432] text-[#fcfaf5] border-[#7c3526]';
+    } else {
+      actionLabel = 'Throw';
+      actionEnabled = true;
+      actionColorClass = 'bg-[#c87d55] active:bg-[#ad6742] text-[#fcfaf5] border-[#9e5b38]';
+    }
   } else if (hud.kickUnlocked) {
     actionLabel = 'Kick';
     actionEnabled = true;
@@ -307,11 +315,23 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <div className="text-[10px] font-bold uppercase tracking-wider text-[#7d7265]">
                 Arms
               </div>
-              <div
-                data-testid="hud-arms"
-                className="font-display font-semibold text-lg sm:text-xl leading-none tabular-nums text-[#55745c]"
-              >
-                {hud.carriedDiapers}/{hud.carryCapacity}
+              <div className="flex items-center gap-1.5">
+                <div
+                  data-testid="hud-arms"
+                  className={`font-display font-semibold text-lg sm:text-xl leading-none tabular-nums ${
+                    hud.carryingBlowout ? 'text-[#b95742]' : 'text-[#55745c]'
+                  }`}
+                >
+                  {hud.carriedDiapers}/{hud.carryCapacity}
+                </div>
+                {hud.carryingBlowout && (
+                  <span
+                    data-testid="hud-blowout-warning"
+                    className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#f4dfd9] text-[#9b3d28] border border-[#ddb3a6]"
+                  >
+                    No Throw
+                  </span>
+                )}
               </div>
             </div>
 
@@ -505,10 +525,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 actionEnabled ? 'cursor-pointer' : 'opacity-70 cursor-default'
               }`}
             >
-              <span>{actionLabel}</span>
+              <span className="leading-tight px-1">{actionLabel}</span>
             </button>
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#5c5349] bg-[rgba(250,246,238,0.78)] px-2 py-0.5 rounded-md">
-              Grab / Act
+              {actionSubLabel}
             </span>
           </div>
         </div>
@@ -516,16 +536,24 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         {/* Bottom Contextual Prompt */}
         <div className="flex justify-center">
           {contextHint ? (
-            <div className="px-4 py-1.5 rounded-full bg-[rgba(250,246,238,0.92)] border border-[#dcd2c3] text-xs sm:text-sm font-semibold text-[#4c453d] shadow-sm text-center">
+            <div
+              className={`px-4 py-1.5 rounded-full border text-xs sm:text-sm font-semibold shadow-sm text-center ${
+                hud.nextThrowIsBlowout && hud.throwUnlocked
+                  ? 'bg-[#fae8e3] border-[#d8a194] text-[#8d3320]'
+                  : 'bg-[rgba(250,246,238,0.92)] border-[#dcd2c3] text-[#4c453d]'
+              }`}
+            >
               {contextHint}
             </div>
           ) : (
             <div className="px-3.5 py-1 rounded-full bg-[rgba(250,246,238,0.78)] text-[11px] font-medium text-[#6f665b] text-center">
               Kitchen Bin (Right) · Shift / Gentle Stick to Tiptoe
               {hud.throwUnlocked && hud.carriedDiapers > 0 && !hud.carryingMiniBin
-                ? hud.kickUnlocked
-                  ? ' · F Throw · Space Kick'
-                  : ' · Space / F Throw'
+                ? hud.nextThrowIsBlowout
+                  ? ' · Heavy Blowout: Carry to Bin (Don’t Throw!)'
+                  : hud.kickUnlocked
+                    ? ' · F Throw · Space Kick'
+                    : ' · Space / F Throw'
                 : hud.kickUnlocked
                   ? ' · Space Kick'
                   : ''}

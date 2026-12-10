@@ -200,6 +200,7 @@ export class NaptimeSceneController {
   private pendingEndResult: EndRunSnapshot | null = null;
   private seenLevelFeatures = new Set<LevelFeatureId>();
   private introFeatures: LevelFeatureId[] = [];
+  private introOpenedAt = 0;
 
   private frameId = 0;
   private lastTimestamp = 0;
@@ -501,13 +502,18 @@ export class NaptimeSceneController {
   }
 
   private syncDadCarryVisuals(): void {
+    let stackY = 0;
     for (let i = 0; i < this.dadRig.carriedDiapers.length; i++) {
-      const dMesh = this.dadRig.carriedDiapers[i];
+      const stdMesh = this.dadRig.carriedDiapers[i];
+      const blowMesh = this.dadRig.carriedBlowoutDiapers[i];
       const show = !this.carryingMiniBin && i < this.carriedKinds.length;
-      dMesh.visible = show;
+      const isBlowout = show && this.carriedKinds[i] === 'blowout';
+      stdMesh.visible = show && !isBlowout;
+      blowMesh.visible = show && isBlowout;
       if (show) {
-        const s = this.carriedKinds[i] === 'blowout' ? 1.2 : 1.0;
-        dMesh.scale.setScalar(s);
+        stdMesh.position.y = stackY;
+        blowMesh.position.y = stackY;
+        stackY += isBlowout ? 0.165 : 0.125;
       }
     }
 
@@ -645,6 +651,66 @@ export class NaptimeSceneController {
     return true;
   }
 
+  private dropCarriedDiapersToFloor(): void {
+    if (this.carriedKinds.length === 0) {
+      this.carriedDiapers = 0;
+      return;
+    }
+    const kindsToDrop = [...this.carriedKinds];
+    this.carriedKinds = [];
+    this.carriedDiapers = 0;
+
+    const total = kindsToDrop.length;
+    for (let i = 0; i < total; i++) {
+      const kind = kindsToDrop[i];
+      const angle =
+        this.dadFacing + Math.PI * 0.65 + (i - (total - 1) / 2) * 0.72 + (Math.random() - 0.5) * 0.25;
+      const dist = 0.42 + (i % 2) * 0.14;
+      const resolved = resolveCircleAgainstAABBs(
+        this.dadX + Math.sin(angle) * dist,
+        this.dadZ + Math.cos(angle) * dist,
+        0.24,
+      );
+      const speed = 1.2 + Math.random() * 0.7;
+      const dropped: DiaperItem = {
+        id: this.nextDiaperId++,
+        kind,
+        weight: kind === 'blowout' ? 2 : 1,
+        x: resolved.x,
+        y: 0.45 + i * 0.08,
+        z: resolved.z,
+        vx: Math.sin(angle) * speed,
+        vy: 1.55 + Math.random() * 0.45,
+        vz: Math.cos(angle) * speed,
+        rotationY: Math.random() * Math.PI * 2,
+        tiltX: (Math.random() - 0.5) * 0.28,
+        tiltZ: (Math.random() - 0.5) * 0.28,
+        spinVel: (Math.random() - 0.5) * 4,
+        tintIndex: (this.nextDiaperId + i) % 3,
+        kickCooldown: 0.45,
+        bounceSquash: 0,
+      };
+      this.floorDiapers.push(dropped);
+    }
+    this.syncDiaperMeshes();
+  }
+
+  private consumeCarriedKindsForDeposit(depositedWeight: number): void {
+    let remaining = depositedWeight;
+    while (remaining > 0 && this.carriedKinds.length > 0) {
+      const idx = this.carriedKinds.findIndex(
+        (k) => (k === 'blowout' ? 2 : 1) <= remaining,
+      );
+      if (idx === -1) break;
+      const kind = this.carriedKinds.splice(idx, 1)[0];
+      remaining -= kind === 'blowout' ? 2 : 1;
+    }
+    this.carriedDiapers = this.carriedKinds.reduce(
+      (sum, k) => sum + (k === 'blowout' ? 2 : 1),
+      0,
+    );
+  }
+
   public triggerPacifierSoothe(): boolean {
     if (this.screen !== 'playing' || this.pendingEndResult) return false;
     const res = applyPacifierSoothe({
@@ -738,10 +804,8 @@ export class NaptimeSceneController {
       seenFeatures: this.seenLevelFeatures,
     });
     if (unseenFeatures.length > 0) {
-      for (const f of unseenFeatures) {
-        this.seenLevelFeatures.add(f);
-      }
       this.introFeatures = unseenFeatures;
+      this.introOpenedAt = performance.now();
       this.screen = 'intro';
       document.body.dataset.state = 'intro';
     } else {
@@ -758,6 +822,9 @@ export class NaptimeSceneController {
 
   public confirmLevelIntro(): void {
     if (this.screen !== 'intro') return;
+    for (const f of this.introFeatures) {
+      this.seenLevelFeatures.add(f);
+    }
     this.introFeatures = [];
     this.screen = 'playing';
     document.body.dataset.state = 'playing';
@@ -945,6 +1012,7 @@ export class NaptimeSceneController {
         stars: this.stars,
         upgrades: this.getUpgrades(),
         carriedDiapers: this.carriedDiapers,
+        carriedKinds: [...this.carriedKinds],
         carryingMiniBin: this.carryingMiniBin,
         miniBinStored: this.miniBinStored,
         miniBinPos: { x: this.miniBinX, z: this.miniBinZ },
@@ -1008,9 +1076,11 @@ export class NaptimeSceneController {
       this.pointerMoveTarget = null;
     }
 
-    if (this.screen === 'intro' && (code === 'Enter' || code === 'Space')) {
-      e.preventDefault();
-      this.confirmLevelIntro();
+    if (this.screen === 'intro') {
+      if (code === 'Enter' && performance.now() - this.introOpenedAt > 350) {
+        e.preventDefault();
+        this.confirmLevelIntro();
+      }
       return;
     }
 
@@ -1491,6 +1561,7 @@ export class NaptimeSceneController {
           diaper.kind === 'blowout' ? 0xc8744f : 0xb8cbb9,
         );
         this.syncDadCarryVisuals();
+        this.pushHudSnapshot(true);
       } else if (
         !this.carryingMiniBin &&
         !this.pushingCart &&
@@ -1584,14 +1655,14 @@ export class NaptimeSceneController {
           consumedE = true;
           this.pushingCart = res.newPushingCart;
           this.rollingCartStored = res.newRollingCartStored;
-          if (res.newCarriedDiapers === 0 && this.carriedDiapers > 0) {
-            this.carriedKinds = [];
+          if (res.droppedFromHands > 0 || this.carriedKinds.length > 0) {
+            this.dropCarriedDiapersToFloor();
           }
-          this.carriedDiapers = res.newCarriedDiapers;
           this.dadSquash = 0.25;
           audioEngine.playCartLatch(true);
           this.spawnParticles(this.cartX, 0.55, this.cartZ, 6, 0x8ea894);
           this.syncDadCarryVisuals();
+          this.pushHudSnapshot(true);
         }
       }
       if (!consumedE && miniBinPurchased) {
@@ -1609,12 +1680,14 @@ export class NaptimeSceneController {
           consumedE = true;
           this.carryingMiniBin = pickRes.newCarryingMiniBin;
           this.miniBinStored = pickRes.newMiniBinStored;
-          this.carriedDiapers = pickRes.newCarriedDiapers;
-          if (this.carriedDiapers === 0) this.carriedKinds = [];
+          if (pickRes.droppedFromHands > 0 || this.carriedKinds.length > 0) {
+            this.dropCarriedDiapersToFloor();
+          }
           this.dadSquash = 0.35;
           audioEngine.playMiniBinPickup();
           this.spawnParticles(this.miniBinX, 0.4, this.miniBinZ, 7, 0xb7c7d4);
           this.syncDadCarryVisuals();
+          this.pushHudSnapshot(true);
         }
       }
     }
@@ -1637,13 +1710,13 @@ export class NaptimeSceneController {
           rollingCartCapacity: cartCap,
         });
         if (depCart.storedNow > 0) {
-          this.carriedDiapers = depCart.newCarried;
-          if (this.carriedDiapers === 0) this.carriedKinds = [];
+          this.consumeCarriedKindsForDeposit(depCart.storedNow);
           this.rollingCartStored = depCart.newRollingCartStored;
           this.dadSquash = 0.22;
           audioEngine.playPickup();
           this.spawnParticles(this.cartX, 0.55, this.cartZ, 6, 0x8ea894);
           this.syncDadCarryVisuals();
+          this.pushHudSnapshot(true);
         }
       }
       if (miniBinPurchased && this.carriedDiapers > 0) {
@@ -1657,13 +1730,13 @@ export class NaptimeSceneController {
           miniBinCapacity: miniBinCap,
         });
         if (storeRes.storedNow > 0) {
-          this.carriedDiapers = storeRes.newCarried;
-          if (this.carriedDiapers === 0) this.carriedKinds = [];
+          this.consumeCarriedKindsForDeposit(storeRes.storedNow);
           this.miniBinStored = storeRes.newMiniBinStored;
           this.dadSquash = 0.25;
           audioEngine.playPickup();
           this.spawnParticles(this.miniBinX, 0.45, this.miniBinZ, 6, 0xb7c7d4);
           this.syncDadCarryVisuals();
+          this.pushHudSnapshot(true);
         }
       }
     }
@@ -1966,6 +2039,7 @@ export class NaptimeSceneController {
       kickUnlocked: this.upgrades.kick > 0,
       curvedKickUnlocked: this.upgrades.curvedKick > 0,
       throwUnlocked: this.upgrades.throw > 0,
+      carryingBlowout: this.carriedKinds.includes('blowout'),
       nextThrowIsBlowout:
         this.carriedKinds[this.carriedKinds.length - 1] === 'blowout',
       introFeatures: [...this.introFeatures],

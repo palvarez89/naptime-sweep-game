@@ -43,6 +43,7 @@ const INITIAL_HUD: HudSnapshot = {
   nearMiniBin: false,
   nearKitchenBin: false,
   throwUnlocked: false,
+  carryingBlowout: false,
   nextThrowIsBlowout: false,
   introFeatures: [],
   kickUnlocked: false,

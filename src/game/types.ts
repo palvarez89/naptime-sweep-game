@@ -119,6 +119,7 @@ export interface HudSnapshot {
   kickUnlocked: boolean;
   curvedKickUnlocked: boolean;
   throwUnlocked: boolean;
+  carryingBlowout: boolean;
   nextThrowIsBlowout: boolean;
   introFeatures: LevelFeatureId[];
   isTiptoeing: boolean;

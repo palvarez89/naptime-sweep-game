@@ -255,18 +255,18 @@ const LEVEL_FEATURE_INFO: Record<
       'Loose boards creak loudly if you walk or run across them. Tiptoe silently over them so baby stays asleep.',
   },
   squeakyToy: {
-    title: 'Squeaky Toys',
+    title: 'Squeaky Rubber Ducks',
     badge: 'Walk Around',
     badgeClass: 'bg-[#f4e2dc] text-[#9b4432] border-[#e2bfb5]',
     description:
-      'Floor toys squeak loudly if stepped on—even while tiptoeing! Steer around them as you cross the rooms.',
+      'Rubber ducks on the floor squeak loudly if stepped on—even while tiptoeing! Steer around them as you cross the rooms.',
   },
   blowout: {
     title: 'Heavy Blowout Nappies',
     badge: '2 Slots · Never Throw',
     badgeClass: 'bg-[#efe0d4] text-[#7c3f24] border-[#d9b9a3]',
     description:
-      'Extra-messy nappies take 2 arm slots to carry and must never be thrown—tossing one makes a huge mess and ends the nap instantly!',
+      'Bulky brown X-strapped nappies take 2 arm slots to carry and must never be thrown—tossing one makes a huge mess and ends the nap instantly!',
   },
 };
 
@@ -283,10 +283,17 @@ const FeatureIcon: React.FC<{ feature: LevelFeatureId }> = ({ feature }) => {
   if (feature === 'squeakyToy') {
     return (
       <svg viewBox="0 0 28 28" className="w-7 h-7 shrink-0" aria-hidden="true">
-        <circle cx="14" cy="15.5" r="7.5" fill="#f0c45c" stroke="#7c5c1c" strokeWidth="1.5" />
-        <circle cx="11.5" cy="13.5" r="1.1" fill="#4b443c" />
-        <circle cx="16.5" cy="13.5" r="1.1" fill="#4b443c" />
-        <path d="M9 6.5c1.5-1.6 3.5-2.2 5-2.2s3.5.6 5 2.2" fill="none" stroke="#c96249" strokeWidth="1.7" strokeLinecap="round" />
+        {/* Squeak sound arcs */}
+        <path d="M8.5 5.2c1.4-1.3 3.2-1.8 4.6-1.8" fill="none" stroke="#c96249" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M6.5 7.5c1.8-1.5 4.2-2.2 6.6-2.2" fill="none" stroke="#c96249" strokeWidth="1.4" strokeLinecap="round" />
+        {/* Rubber duck body + head */}
+        <ellipse cx="12.5" cy="18.5" rx="7.5" ry="5.2" fill="#f2cd6d" stroke="#85621c" strokeWidth="1.4" />
+        <circle cx="17.2" cy="11.5" r="4.4" fill="#f2cd6d" stroke="#85621c" strokeWidth="1.4" />
+        {/* Orange duck bill */}
+        <path d="M21 11.2l4.2 1.1-4.2 1.5z" fill="#d97543" stroke="#8b4220" strokeWidth="1.1" strokeLinejoin="round" />
+        {/* Wing + eye */}
+        <path d="M8.5 17.5c1.8 1.4 4.4 1.3 5.8-.2" fill="none" stroke="#b38728" strokeWidth="1.4" strokeLinecap="round" />
+        <circle cx="18.5" cy="10.7" r="1" fill="#3d3832" />
       </svg>
     );
   }
@@ -294,12 +301,12 @@ const FeatureIcon: React.FC<{ feature: LevelFeatureId }> = ({ feature }) => {
     <svg viewBox="0 0 28 28" className="w-7 h-7 shrink-0" aria-hidden="true">
       <path
         d="M5.5 13C5.5 9.2 9.2 7.2 14 7.2s8.5 2 8.5 5.8c0 4.8-3 8.5-8.5 8.5S5.5 17.8 5.5 13z"
-        fill="#f2dfd0"
+        fill="#e7cfb2"
         stroke="#7c3f24"
         strokeWidth="1.6"
       />
-      <path d="M8.5 12.5h11" stroke="#b8603c" strokeWidth="2.4" strokeLinecap="round" />
-      <circle cx="19.5" cy="8.5" r="3" fill="#c96249" />
+      <path d="M9.5 10.5l9 7M18.5 10.5l-9 7" stroke="#c95238" strokeWidth="2.2" strokeLinecap="round" />
+      <circle cx="19.5" cy="8.5" r="3.2" fill="#c95238" />
       <path d="M19.5 7v1.8M19.5 10.2h.01" stroke="#fcfaf5" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   );

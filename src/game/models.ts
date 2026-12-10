@@ -21,6 +21,7 @@ export interface DadRig {
   head: THREE.Group;
   carryStackGroup: THREE.Group;
   carriedDiapers: THREE.Group[];
+  carriedBlowoutDiapers: THREE.Group[];
   carriedMiniBin: THREE.Group;
   carriedMiniBinFillMeshes: THREE.Group[];
 }
@@ -129,18 +130,18 @@ function getDiaperResources() {
       metalness: 0.0,
     });
     cachedBlowFabricMat = new THREE.MeshStandardMaterial({
-      color: 0xf6ead6,
-      roughness: 0.9,
+      color: 0xe7cfb2,
+      roughness: 0.92,
       metalness: 0.0,
     });
     cachedBlowCuffMat = new THREE.MeshStandardMaterial({
-      color: 0xead8be,
-      roughness: 0.85,
+      color: 0xc9a07b,
+      roughness: 0.88,
       metalness: 0.0,
     });
     cachedBlowBandMat = new THREE.MeshStandardMaterial({
-      color: 0xc8744f,
-      roughness: 0.48,
+      color: 0xc95238,
+      roughness: 0.45,
       metalness: 0.04,
     });
     for (const c of DIAPER_TINTS) {
@@ -215,12 +216,31 @@ export function createFoldedDiaperMesh(
   visualGroup.add(rightTab);
 
   if (isBlowout) {
-    const crossBand = new THREE.Mesh(
-      new THREE.BoxGeometry(0.045, 0.022, 0.25),
+    // Bulky heavy sagged center + unmistakable red-terracotta X warning straps (identical on floor & in arms)
+    const heavyBulge = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 10, 8),
+      cuffMat,
+    );
+    heavyBulge.scale.set(1.15, 0.55, 1.0);
+    heavyBulge.position.set(0, 0.125, 0.01);
+    visualGroup.add(heavyBulge);
+
+    const strapGeo = new THREE.BoxGeometry(0.27, 0.022, 0.04);
+    const strapA = new THREE.Mesh(strapGeo, tabMat);
+    strapA.position.set(0, 0.165, 0.0);
+    strapA.rotation.y = Math.PI / 4;
+    const strapB = new THREE.Mesh(strapGeo, tabMat);
+    strapB.position.set(0, 0.166, 0.0);
+    strapB.rotation.y = -Math.PI / 4;
+    visualGroup.add(strapA, strapB);
+
+    // Subtle hazard badge on top/front so it clearly reads "do not throw"
+    const warnDisc = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.05, 0.016, 12),
       tabMat,
     );
-    crossBand.position.set(0, 0.138, 0.0);
-    visualGroup.add(crossBand);
+    warnDisc.position.set(0, 0.175, 0.0);
+    visualGroup.add(warnDisc);
   }
 
   if (includeShadow) {
@@ -615,13 +635,21 @@ export function createDadModel(shadowTex: THREE.Texture): DadRig {
   bodyGroup.add(carryStackGroup);
 
   const carriedDiapers: THREE.Group[] = [];
+  const carriedBlowoutDiapers: THREE.Group[] = [];
   for (let i = 0; i < 8; i++) {
-    const d = createFoldedDiaperMesh(i % 3, shadowTex, false);
-    d.position.y = i * 0.125;
-    d.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.14;
-    d.visible = false;
-    carryStackGroup.add(d);
-    carriedDiapers.push(d);
+    const stdMesh = createFoldedDiaperMesh(i % 3, shadowTex, false, 'standard');
+    stdMesh.position.y = i * 0.125;
+    stdMesh.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.14;
+    stdMesh.visible = false;
+    carryStackGroup.add(stdMesh);
+    carriedDiapers.push(stdMesh);
+
+    const blowMesh = createFoldedDiaperMesh(i % 3, shadowTex, false, 'blowout');
+    blowMesh.position.y = i * 0.125;
+    blowMesh.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.1;
+    blowMesh.visible = false;
+    carryStackGroup.add(blowMesh);
+    carriedBlowoutDiapers.push(blowMesh);
   }
 
   const carriedMiniBinObj = createMiniBinVisualOnly(shadowTex);
@@ -640,6 +668,7 @@ export function createDadModel(shadowTex: THREE.Texture): DadRig {
     head,
     carryStackGroup,
     carriedDiapers,
+    carriedBlowoutDiapers,
     carriedMiniBin: carriedMiniBinObj.group,
     carriedMiniBinFillMeshes: carriedMiniBinObj.fillMeshes,
   };

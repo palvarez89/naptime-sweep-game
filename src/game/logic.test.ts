@@ -292,20 +292,32 @@ test('rolling nursery cart holds 8+ diapers, pushes with Dad, and dumps whole lo
   assert.equal(cap, ROLLING_CART_BASE_CAPACITY);
 
   const cartPos = { ...ROLLING_CART_DOCK_POS };
+  const depBeforeGrab = tryDepositToRollingCart({
+    pos: cartPos,
+    cartPos,
+    rollingCartPurchased: true,
+    pushingCart: false,
+    carriedDiapers: 2,
+    rollingCartStored: 5,
+    rollingCartCapacity: cap,
+  });
+  assert.equal(depBeforeGrab.storedNow, 2);
+
   const toggleOn = tryTogglePushRollingCart({
     pos: cartPos,
     cartPos,
     rollingCartPurchased: true,
     pushingCart: false,
     carryingMiniBin: false,
-    rollingCartStored: 5,
+    rollingCartStored: depBeforeGrab.newRollingCartStored,
     rollingCartCapacity: cap,
-    carriedDiapers: 2,
+    carriedDiapers: depBeforeGrab.newCarried,
   });
   assert.equal(toggleOn.toggled, true);
   assert.equal(toggleOn.newPushingCart, true);
   assert.equal(toggleOn.newRollingCartStored, 7);
   assert.equal(toggleOn.newCarriedDiapers, 0);
+  assert.equal(toggleOn.droppedFromHands, 0);
 
   const dumpRes = tryDepositToKitchenBin({
     pos: KITCHEN_BIN_POS,
@@ -642,4 +654,36 @@ test('both mini-bin and rolling cart require Dad to drop/park before picking up 
     }).storedNow,
     2,
   );
+
+  // Grabbing the rolling cart or mini-bin while still holding nappies drops all held nappies from hands
+  const grabCartWithHandsFull = tryTogglePushRollingCart({
+    pos: dadAtDiaper,
+    cartPos: dadAtDiaper,
+    rollingCartPurchased: true,
+    pushingCart: false,
+    carryingMiniBin: false,
+    rollingCartStored: 2,
+    rollingCartCapacity: 8,
+    carriedDiapers: 3,
+  });
+  assert.equal(grabCartWithHandsFull.toggled, true);
+  assert.equal(grabCartWithHandsFull.newPushingCart, true);
+  assert.equal(grabCartWithHandsFull.newCarriedDiapers, 0);
+  assert.equal(grabCartWithHandsFull.droppedFromHands, 3);
+  assert.equal(grabCartWithHandsFull.newRollingCartStored, 2);
+
+  const grabMiniBinWithHandsFull = tryPickupWholeMiniBin({
+    pos: dadAtDiaper,
+    miniBinPos: dadAtDiaper,
+    miniBinPurchased: true,
+    carryingMiniBin: false,
+    miniBinStored: 1,
+    carriedDiapers: 2,
+    miniBinCapacity: 5,
+  });
+  assert.equal(grabMiniBinWithHandsFull.pickedUp, true);
+  assert.equal(grabMiniBinWithHandsFull.newCarryingMiniBin, true);
+  assert.equal(grabMiniBinWithHandsFull.newCarriedDiapers, 0);
+  assert.equal(grabMiniBinWithHandsFull.droppedFromHands, 2);
+  assert.equal(grabMiniBinWithHandsFull.newMiniBinStored, 1);
 });

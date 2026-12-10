@@ -1011,6 +1011,7 @@ export function tryPickupWholeMiniBin(params: {
   newCarryingMiniBin: boolean;
   newMiniBinStored: number;
   newCarriedDiapers: number;
+  droppedFromHands: number;
 } {
   const {
     pos,
@@ -1019,7 +1020,6 @@ export function tryPickupWholeMiniBin(params: {
     carryingMiniBin,
     miniBinStored,
     carriedDiapers,
-    miniBinCapacity = MINI_BIN_CAPACITY,
     pushingCart = false,
   } = params;
   if (!miniBinPurchased || carryingMiniBin || pushingCart) {
@@ -1028,6 +1028,7 @@ export function tryPickupWholeMiniBin(params: {
       newCarryingMiniBin: carryingMiniBin,
       newMiniBinStored: miniBinStored,
       newCarriedDiapers: carriedDiapers,
+      droppedFromHands: 0,
     };
   }
   if (distanceBetween(pos, miniBinPos) > BATHROOM_BIN_RADIUS + 0.25) {
@@ -1036,15 +1037,16 @@ export function tryPickupWholeMiniBin(params: {
       newCarryingMiniBin: carryingMiniBin,
       newMiniBinStored: miniBinStored,
       newCarriedDiapers: carriedDiapers,
+      droppedFromHands: 0,
     };
   }
-  const room = miniBinCapacity - miniBinStored;
-  const absorbed = Math.min(room, carriedDiapers);
+  // Grabbing the mini-bin uses both hands, dropping any nappies still held
   return {
     pickedUp: true,
     newCarryingMiniBin: true,
-    newMiniBinStored: miniBinStored + absorbed,
-    newCarriedDiapers: carriedDiapers - absorbed,
+    newMiniBinStored: miniBinStored,
+    newCarriedDiapers: 0,
+    droppedFromHands: carriedDiapers,
   };
 }
 
@@ -1143,6 +1145,7 @@ export function tryTogglePushRollingCart(params: {
   newPushingCart: boolean;
   newRollingCartStored: number;
   newCarriedDiapers: number;
+  droppedFromHands: number;
 } {
   const {
     pos,
@@ -1151,7 +1154,6 @@ export function tryTogglePushRollingCart(params: {
     pushingCart,
     carryingMiniBin,
     rollingCartStored,
-    rollingCartCapacity,
     carriedDiapers,
   } = params;
   if (!rollingCartPurchased || carryingMiniBin) {
@@ -1160,6 +1162,7 @@ export function tryTogglePushRollingCart(params: {
       newPushingCart: pushingCart,
       newRollingCartStored: rollingCartStored,
       newCarriedDiapers: carriedDiapers,
+      droppedFromHands: 0,
     };
   }
   if (pushingCart) {
@@ -1169,6 +1172,7 @@ export function tryTogglePushRollingCart(params: {
       newPushingCart: false,
       newRollingCartStored: rollingCartStored,
       newCarriedDiapers: carriedDiapers,
+      droppedFromHands: 0,
     };
   }
   if (distanceBetween(pos, cartPos) > ROLLING_CART_RADIUS + 0.3) {
@@ -1177,15 +1181,16 @@ export function tryTogglePushRollingCart(params: {
       newPushingCart: pushingCart,
       newRollingCartStored: rollingCartStored,
       newCarriedDiapers: carriedDiapers,
+      droppedFromHands: 0,
     };
   }
-  const room = rollingCartCapacity - rollingCartStored;
-  const absorbed = Math.min(room, carriedDiapers);
+  // Grabbing the rolling cart uses both hands, dropping any nappies still held
   return {
     toggled: true,
     newPushingCart: true,
-    newRollingCartStored: rollingCartStored + absorbed,
-    newCarriedDiapers: carriedDiapers - absorbed,
+    newRollingCartStored: rollingCartStored,
+    newCarriedDiapers: 0,
+    droppedFromHands: carriedDiapers,
   };
 }
 
