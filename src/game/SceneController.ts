@@ -211,19 +211,54 @@ export class NaptimeSceneController {
     this.container = container;
     this.callbacks = callbacks;
 
+    const canvas = document.createElement('canvas');
+    canvas.style.display = 'block';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.touchAction = 'none';
+
+    const gl =
+      (canvas.getContext('webgl2', {
+        alpha: false,
+        antialias: true,
+        powerPreference: 'default',
+        failIfMajorPerformanceCaveat: false,
+      }) as WebGL2RenderingContext | null) ??
+      (canvas.getContext('webgl2', {
+        alpha: false,
+        antialias: false,
+        failIfMajorPerformanceCaveat: false,
+      }) as WebGL2RenderingContext | null) ??
+      (canvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        failIfMajorPerformanceCaveat: false,
+      }) as WebGLRenderingContext | null);
+
+    if (!gl) {
+      throw new Error('WEBGL_CONTEXT_UNAVAILABLE');
+    }
+
     this.isSoftwareGl = (() => {
-      const gl = document.createElement('canvas').getContext('webgl2');
-      if (!gl) return true;
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-      const gpu = String(gl.getParameter(param));
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      try {
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+        const gpu = String(gl.getParameter(param));
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch {
+        return true;
+      }
     })();
 
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+    });
+
     this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      context: gl,
       antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
+      powerPreference: 'default',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -237,10 +272,6 @@ export class NaptimeSceneController {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
     this.renderer.setSize(width, height);
-    this.renderer.domElement.style.display = 'block';
-    this.renderer.domElement.style.width = '100%';
-    this.renderer.domElement.style.height = '100%';
-    this.renderer.domElement.style.touchAction = 'none';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();

@@ -64,6 +64,8 @@ export default function App() {
   const [endSummary, setEndSummary] = useState<EndRunSnapshot | null>(null);
   const [upgrades, setUpgrades] = useState<UpgradeLevels>(createInitialUpgrades);
   const [touchActivated, setTouchActivated] = useState(false);
+  const [webglError, setWebglError] = useState(false);
+  const [retryToken, setRetryToken] = useState(0);
 
   useEffect(() => {
     const onFirstTouch = () => setTouchActivated(true);
@@ -75,32 +77,41 @@ export default function App() {
     const mountEl = canvasMountRef.current;
     if (!mountEl) return;
 
-    const controller = new NaptimeSceneController(mountEl, {
-      onHudUpdate: (snapshot) => {
-        setHud(snapshot);
-      },
-      onRunEnded: (summary) => {
-        setEndSummary(summary);
-        setUpgrades(controller.getUpgrades());
-      },
-      onUpgradesChange: (nextUpgrades) => {
-        setUpgrades(nextUpgrades);
-      },
-    });
-    controllerRef.current = controller;
+    let controller: NaptimeSceneController | null = null;
+    try {
+      setWebglError(false);
+      controller = new NaptimeSceneController(mountEl, {
+        onHudUpdate: (snapshot) => {
+          setHud(snapshot);
+        },
+        onRunEnded: (summary) => {
+          setEndSummary(summary);
+          if (controller) {
+            setUpgrades(controller.getUpgrades());
+          }
+        },
+        onUpgradesChange: (nextUpgrades) => {
+          setUpgrades(nextUpgrades);
+        },
+      });
+      controllerRef.current = controller;
 
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
-      controller.startFreshGame();
-    } else {
-      document.body.dataset.state = 'title';
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') {
+        controller.startFreshGame();
+      } else {
+        document.body.dataset.state = 'title';
+      }
+    } catch {
+      setWebglError(true);
+      document.body.dataset.state = 'webgl-error';
     }
 
     return () => {
-      controller.dispose();
+      controller?.dispose();
       controllerRef.current = null;
     };
-  }, []);
+  }, [retryToken]);
 
   const handleStartFromTitle = useCallback(() => {
     setEndSummary(null);
@@ -184,7 +195,34 @@ export default function App() {
         className="absolute inset-0 w-full h-full"
       />
 
-      {hud.screen === 'title' && (
+      {webglError && (
+        <div
+          data-testid="webgl-fallback"
+          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#e6dfd3]"
+        >
+          <div className="w-full max-w-md rounded-3xl bg-[#faf6ee] border border-[#dcd2c3] p-6 shadow-[0_22px_56px_rgba(48,40,32,0.18)] text-center">
+            <div className="text-xs font-bold uppercase tracking-wider text-[#b95742] mb-1">
+              Graphics Unavailable
+            </div>
+            <h2 className="font-display font-semibold text-2xl text-[#3d3832]">
+              3D View Could Not Start
+            </h2>
+            <p className="text-sm text-[#665c52] mt-2 mb-5">
+              Your browser could not create a 3D WebGL graphics context right now. Try enabling hardware acceleration or reloading this tab.
+            </p>
+            <button
+              type="button"
+              data-testid="retry-webgl"
+              onClick={() => setRetryToken((t) => t + 1)}
+              className="w-full py-3 rounded-2xl bg-[#6f8f76] hover:bg-[#5e7d65] text-[#fcfaf5] font-display font-semibold text-base cursor-pointer transition-colors"
+            >
+              Retry 3D View
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!webglError && hud.screen === 'title' && (
         <TitleOverlay onStart={handleStartFromTitle} />
       )}
 
